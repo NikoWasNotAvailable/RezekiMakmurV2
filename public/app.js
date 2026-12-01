@@ -198,6 +198,8 @@ function openDialog() {
   $('#addItemForm').reset();
   $('#itemDate').value = today();
   $('#itemUnit').value = 'PCK';
+  $('#itemUnit').disabled = false;
+  $('#itemUnitHint').hidden = true;
   $('#formError').textContent = '';
   $('#addItemDialog').showModal();
 }
@@ -212,6 +214,8 @@ function openEditDialog(purchase) {
   $('#itemProduct').value = purchase.product_name;
   $('#itemDate').value = purchase.purchase_date;
   $('#itemUnit').value = purchase.unit;
+  $('#itemUnit').disabled = true;
+  $('#itemUnitHint').hidden = false;
   $('#itemQuantity').value = purchase.quantity;
   $('#itemPrice').value = purchase.unit_price;
   $('#itemNote').value = purchase.note || '';

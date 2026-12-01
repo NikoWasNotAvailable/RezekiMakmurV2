@@ -157,6 +157,20 @@ function getStore(storeId) {
   return store;
 }
 
+function assertProductUnitChangeAllowed(product, unit) {
+  if (product.unit.toLowerCase() === unit.toLowerCase()) return;
+  const hasHistory = db.prepare(`
+    SELECT EXISTS (
+      SELECT 1 FROM purchases WHERE product_id = ?
+      UNION ALL
+      SELECT 1 FROM invoice_items WHERE product_id = ?
+    ) AS has_history
+  `).get(product.id, product.id).has_history;
+  if (hasHistory) {
+    fail(`Product already uses unit ${product.unit}; unit cannot be changed while purchase or sales history exists`, 409);
+  }
+}
+
 function pdfEscape(value) {
   return String(value ?? '')
     .replace(/\\/g, '\\\\')
@@ -303,7 +317,7 @@ function getOrCreateStore(name, address = null) {
   return db.prepare('SELECT * FROM stores WHERE id = ?').get(result.lastInsertRowid);
 }
 
-function getOrCreateProduct(name, unit) {
+function getOrCreateProduct(name, unit, { updateName = false } = {}) {
   if (!name || typeof name !== 'string') fail('productName is required');
   if (!unit || typeof unit !== 'string') fail('unit is required');
   const normalizedName = name.trim();
@@ -312,8 +326,16 @@ function getOrCreateProduct(name, unit) {
   if (!normalizedUnit) fail('unit is required');
   const existing = db.prepare('SELECT * FROM products WHERE name = ? COLLATE NOCASE').get(normalizedName);
   if (existing) {
-    if (existing.unit.toLowerCase() !== normalizedUnit.toLowerCase()) fail(`Product already uses unit ${existing.unit}`);
     if (!existing.is_active) fail('Product is inactive', 409);
+    const unitChanged = existing.unit.toLowerCase() !== normalizedUnit.toLowerCase();
+    if (unitChanged) {
+      assertProductUnitChangeAllowed(existing, normalizedUnit);
+    }
+    if (unitChanged || (updateName && existing.name !== normalizedName)) {
+      db.prepare('UPDATE products SET name = ?, unit = ? WHERE id = ?')
+        .run(updateName ? normalizedName : existing.name, normalizedUnit, existing.id);
+      return db.prepare('SELECT * FROM products WHERE id = ?').get(existing.id);
+    }
     return existing;
   }
   const result = db.prepare('INSERT INTO products (name, unit) VALUES (?, ?)').run(normalizedName, normalizedUnit);
@@ -353,14 +375,17 @@ app.patch('/api/products/:id', async (request) => {
   const sellPrice = body.defaultSellPrice ?? product.default_sell_price;
   const isActive = body.isActive ?? product.is_active;
   if (!name || typeof name !== 'string') fail('name is required');
+  if (typeof unit !== 'string' || !unit.trim()) fail('unit is required');
   requiredMoney(buyPrice, 'defaultBuyPrice');
   requiredMoney(sellPrice, 'defaultSellPrice');
   if (![0, 1].includes(isActive)) fail('isActive must be 0 or 1');
+  const normalizedUnit = unit.trim();
+  assertProductUnitChangeAllowed(product, normalizedUnit);
   db.prepare(`
     UPDATE products
        SET name = ?, unit = ?, default_buy_price = ?, default_sell_price = ?, is_active = ?
      WHERE id = ?
-  `).run(name.trim(), unit, buyPrice, sellPrice, isActive, id);
+  `).run(name.trim(), normalizedUnit, buyPrice, sellPrice, isActive, id);
   return db.prepare('SELECT * FROM products WHERE id = ?').get(id);
 });
 
@@ -441,7 +466,7 @@ app.patch('/api/purchases/:id', async (request) => {
     const current = db.prepare('SELECT * FROM purchases WHERE id = ?').get(purchaseId);
     if (!current) fail('Purchase not found', 404);
     const store = getOrCreateStore(body.storeName);
-    const product = getOrCreateProduct(body.productName, body.unit);
+    const product = getOrCreateProduct(body.productName, body.unit, { updateName: true });
     requiredDate(body.purchaseDate, 'purchaseDate');
     requiredPositiveInteger(body.quantity, 'quantity');
     requiredMoney(body.unitPrice, 'unitPrice');
