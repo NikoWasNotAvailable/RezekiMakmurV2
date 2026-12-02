@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Makmur | Transaction</title>
-  <link rel="stylesheet" href="/styles.css">
-  <link rel="stylesheet" href="/transaction.css">
+  <link rel="stylesheet" href="/styles.css?v=8">
+  <link rel="stylesheet" href="/transaction.css?v=19">
 </head>
 <body>
   <div class="app-shell">
@@ -24,7 +24,7 @@
       <header class="page-header"><div><p class="eyebrow">RECEIVABLES CONTROL</p><h1 id="transactionTitle">Transaction Page</h1></div><div class="header-status"><span class="status-dot"></span> Local database</div></header>
       <section id="transactionListView">
         <nav class="transaction-tabs"><a class="transaction-tab active" href="/transaction.html">Open</a><a class="transaction-tab" href="/transaction.html?history=1">History</a></nav>
-        <section class="transaction-toolbar"><label class="search-box"><span aria-hidden="true">⌕</span><input id="transactionSearch" type="search" placeholder="Search..."></label><label class="payment-store-filter"><span>Store</span><select id="transactionStore"><option value="">All stores</option></select></label><button class="filter-chip" type="button">Date</button><button class="filter-chip" type="button">Price</button></section>
+        <section class="transaction-toolbar"><label class="search-box"><span aria-hidden="true">⌕</span><input id="transactionSearch" type="search" placeholder="Search store, D/O, or PO..."></label><label class="filter-field"><span>From date</span><input id="transactionFromDate" type="date"></label><label class="filter-field"><span>To date</span><input id="transactionToDate" type="date"></label><label class="payment-store-filter"><span>Store</span><select id="transactionStore"><option value="">All stores</option></select></label><button id="printTransactionsButton" class="secondary-button" type="button">Print PDF</button></section>
         <section class="table-card transaction-table-card"><div class="table-scroll"><table><thead><tr><th>From</th><th>Date</th><th>D/O</th><th>Cust</th><th>Total Price</th><th>Status</th><th aria-label="Actions"></th></tr></thead><tbody id="transactionRows"><tr><td class="empty-state" colspan="7">Loading transactions...</td></tr></tbody></table></div></section>
       </section>
       <section id="transactionDetailView" hidden>
@@ -33,6 +33,19 @@
       </section>
     </main>
   </div>
-  <script src="/app.js?v=9" defer></script>
+  <div id="listPrintRoot" class="list-print-root" aria-hidden="true"></div>
+  <dialog id="paymentDateDialog" class="payment-date-dialog" aria-labelledby="paymentDateTitle">
+    <form id="paymentDateForm" method="dialog">
+      <h2 id="paymentDateTitle">Payment date</h2>
+      <p>Choose the date this payment was made.</p>
+      <label for="paymentDateInput">Date</label>
+      <input id="paymentDateInput" type="date" required>
+      <div class="payment-date-actions">
+        <button id="cancelPaymentDate" class="secondary-button" type="button">Cancel</button>
+        <button class="primary-button" type="submit" value="confirm">Confirm payment</button>
+      </div>
+    </form>
+  </dialog>
+  <script src="/app.js?v=16" defer></script>
 </body>
 </html>

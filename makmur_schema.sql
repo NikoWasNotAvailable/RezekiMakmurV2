@@ -70,7 +70,7 @@ INSERT INTO settings (key, value) VALUES
 -- ---------------------------------------------------------------------
 CREATE TABLE stores (
   id          INTEGER PRIMARY KEY,
-  name        TEXT    NOT NULL UNIQUE COLLATE NOCASE,   -- 'TOKO 1'
+  name        TEXT    NOT NULL COLLATE NOCASE,          -- 'TOKO 1'
   address     TEXT,                                     -- printed under "Kepada YTH."
   phone       TEXT,
   notes       TEXT,
@@ -175,7 +175,7 @@ CREATE TABLE invoices (
   CHECK (paid_amount <= total_amount)
 );
 
--- INVOICE_ITEMS: printed lines (QTY, Name, Price, Total Price).
+-- INVOICE_ITEMS: printed lines (QTY, Unit, DESC, Name, Price, Total Price).
 --   INSERT => FIFO stock is taken automatically (see triggers).
 --   product_name / unit are snapshots for the printed document.
 --   unit_price is the SELLING price.
@@ -186,6 +186,7 @@ CREATE TABLE invoice_items (
   product_name TEXT    NOT NULL,
   quantity     INTEGER NOT NULL CHECK (quantity > 0),
   unit         TEXT    NOT NULL DEFAULT 'PCK',
+  description  TEXT,
   unit_price   INTEGER NOT NULL CHECK (unit_price >= 0),
   line_total   INTEGER GENERATED ALWAYS AS (quantity * unit_price) STORED
 );

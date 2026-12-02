@@ -23,7 +23,11 @@
 .chart-grid { stroke:#eeefec; stroke-width:1; }
 .chart-axis { stroke:#c9cbc7; stroke-width:1; }
 .chart-label { fill:#9a9c98; font-size:9px; font-family:'DM Sans',sans-serif; }
-.chart-value { fill:#3f423f; font-size:9px; font-weight:600; font-family:'DM Sans',sans-serif; }
+.chart-value { fill:#3f423f; font-size:9px; font-weight:600; font-family:'DM Sans',sans-serif; opacity:0; pointer-events:none; transition:opacity .12s ease; }
+.chart-segment { cursor:pointer; }
+.chart-segment:hover .chart-value,
+.chart-segment:focus .chart-value,
+.chart-segment:active .chart-value { opacity:1; }
 .chart-empty { color:#929590; font-size:11px; padding:38px 0; text-align:center; }
 .chart-action { border:1px solid #d5d7d3; background:#fff; color:#262727; border-radius:5px; min-height:28px; padding:0 11px; font-size:10px; font-weight:600; letter-spacing:.04em; }
 .chart-action:hover { background:#eceeeb; }

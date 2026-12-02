@@ -25,16 +25,73 @@ function renderStores() {
   $('#storeFilter').innerHTML = '<option value="">All stores</option>' + options;
 }
 
-function renderRows() {
-  if (!$('#purchaseRows')) return;
+function invoiceCustomers() {
+  return state.stores.filter((store) => Number(store.is_customer) === 1);
+}
+
+function renderInvoiceAutocompleteOptions() {
+  if (!$('#invoiceCustomerOptions')) return;
+  const customers = invoiceCustomers();
+  const name = $('#invoiceCustomer').value.trim().toLowerCase();
+  const address = $('#invoiceAddress').value.trim().toLowerCase();
+  const addressMatches = customers.filter((store) => !address || String(store.address || '').toLowerCase().includes(address));
+  const nameMatches = customers.filter((store) => !name || store.name.toLowerCase().includes(name));
+  $('#invoiceCustomerOptions').innerHTML = addressMatches.map((store) => `<option value="${escapeHtml(store.name)}" label="${escapeHtml(store.address || '')}"></option>`).join('');
+  $('#invoiceAddressOptions').innerHTML = nameMatches.map((store) => `<option value="${escapeHtml(store.address || '')}" label="${escapeHtml(store.name)}"></option>`).join('');
+}
+
+function syncInvoiceAutocomplete(source) {
+  const nameInput = $('#invoiceCustomer');
+  const addressInput = $('#invoiceAddress');
+  const customers = invoiceCustomers();
+  const name = nameInput.value.trim().toLowerCase();
+  const address = addressInput.value.trim().toLowerCase();
+
+  if (source === 'customer') {
+    const nameMatches = customers.filter((store) => store.name.toLowerCase() === name);
+    if (!name) {
+      addressInput.value = '';
+    } else if (nameMatches.length === 1) {
+      addressInput.value = nameMatches[0].address || '';
+    } else if (nameMatches.length > 1) {
+      const matchingPair = nameMatches.filter((store) => String(store.address || '').trim().toLowerCase() === address);
+      if (matchingPair.length === 1) {
+        nameInput.value = matchingPair[0].name;
+        addressInput.value = matchingPair[0].address || '';
+      } else if (address && matchingPair.length === 0) {
+        addressInput.value = '';
+      }
+    } else {
+      addressInput.value = '';
+    }
+  } else if (source === 'address' && address) {
+    let addressMatches = customers.filter((store) => String(store.address || '').trim().toLowerCase() === address);
+    if (name) addressMatches = addressMatches.filter((store) => store.name.toLowerCase() === name);
+    if (addressMatches.length === 1) {
+      nameInput.value = addressMatches[0].name;
+      addressInput.value = addressMatches[0].address || '';
+    }
+  }
+  renderInvoiceAutocompleteOptions();
+}
+
+function getVisiblePurchaseRows() {
   const search = $('#searchInput').value.toLowerCase().trim();
-  const date = $('#dateFilter').value;
+  const dateFrom = $('#dateFromFilter').value;
+  const dateTo = $('#dateToFilter').value;
   const storeId = $('#storeFilter').value;
-  const rows = state.purchases.filter((purchase) => {
+  return state.purchases.filter((purchase) => {
     if (purchase.qty_remaining <= 0) return false;
     const textMatch = !search || `${purchase.product_name} ${purchase.store_name}`.toLowerCase().includes(search);
-    return textMatch && (!date || purchase.purchase_date === date) && (!storeId || String(purchase.store_id) === storeId);
+    const dateMatch = (!dateFrom || purchase.purchase_date >= dateFrom)
+      && (!dateTo || purchase.purchase_date <= dateTo);
+    return textMatch && dateMatch && (!storeId || String(purchase.store_id) === storeId);
   });
+}
+
+function renderRows() {
+  if (!$('#purchaseRows')) return;
+  const rows = getVisiblePurchaseRows();
   $('#lotCount').textContent = rows.length;
   $('#unitsOnHand').textContent = rows.reduce((sum, row) => sum + row.qty_remaining, 0).toLocaleString('id-ID');
   $('#unpaidBalance').textContent = rupiah(rows.filter((row) => row.status !== 'paid').reduce((sum, row) => sum + row.balance, 0));
@@ -48,17 +105,124 @@ function renderRows() {
     </tr>`).join('') : '<tr><td class="empty-state" colspan="8">No purchase lots found.</td></tr>';
 }
 
+function printProductsAsPdf() {
+  const rows = getVisiblePurchaseRows();
+  const products = new Map();
+  rows.forEach((row) => {
+    const name = String(row.product_name || '').trim();
+    const key = name.toLowerCase();
+    const product = products.get(key) || { name, unit: row.unit, quantity: 0, totalPrice: 0 };
+    product.quantity += Number(row.qty_remaining) || 0;
+    product.totalPrice += Number(row.total_amount) || 0;
+    products.set(key, product);
+  });
+  const summary = [...products.values()];
+  const totalQuantity = summary.reduce((sum, product) => sum + product.quantity, 0);
+  const totalPrice = summary.reduce((sum, product) => sum + product.totalPrice, 0);
+  const dateFrom = $('#dateFromFilter').value;
+  const dateTo = $('#dateToFilter').value;
+  const dateRange = dateFrom || dateTo
+    ? `${dateFrom ? formatDate(dateFrom) : 'Any date'} - ${dateTo ? formatDate(dateTo) : 'Any date'}`
+    : 'All dates';
+  const storeName = $('#storeFilter').selectedOptions[0]?.textContent || 'All stores';
+  const search = $('#searchInput').value.trim();
+  const filters = [`Date: ${dateRange}`, `Store: ${storeName}`, ...(search ? [`Search: ${search}`] : [])].join(' | ');
+  const printRoot = $('#productPrintRoot');
+  printRoot.innerHTML = `
+    <header class="product-print-heading">
+      <div><h1>Product Inventory Summary</h1><p>${escapeHtml(filters)}</p></div>
+      <p>Printed ${new Intl.DateTimeFormat('en-GB').format(new Date())}</p>
+    </header>
+    <table>
+      <colgroup><col style="width:5%"><col style="width:48%"><col style="width:12%"><col style="width:12%"><col style="width:23%"></colgroup>
+      <thead><tr><th>No.</th><th>Product</th><th>Unit</th><th>QTY</th><th>Total Price</th></tr></thead>
+      <tbody>${summary.length ? summary.map((product, index) => `<tr><td>${index + 1}</td><td>${escapeHtml(product.name)}</td><td>${escapeHtml(product.unit)}</td><td>${product.quantity.toLocaleString('id-ID')}</td><td>${rupiah(product.totalPrice)}</td></tr>`).join('') : '<tr><td colspan="5">No products match the selected filters.</td></tr>'}</tbody>
+    </table>
+    ${summary.length ? `<table class="product-print-total"><colgroup><col style="width:5%"><col style="width:48%"><col style="width:12%"><col style="width:12%"><col style="width:23%"></colgroup><tbody><tr><th colspan="3">Total</th><td>${totalQuantity.toLocaleString('id-ID')}</td><td>${rupiah(totalPrice)}</td></tr></tbody></table>` : ''}`;
+  const cleanup = () => document.body.classList.remove('printing-products');
+  window.addEventListener('afterprint', cleanup, { once: true });
+  document.body.classList.add('printing-products');
+  window.print();
+}
+
+function printListTable({ title, filters, headers, rows, widths, rightAligned, totalLabelSpan, totalValues }) {
+  const printRoot = $('#listPrintRoot');
+  if (!printRoot) throw new Error('Print view is unavailable');
+  const columns = ['No.', ...headers];
+  const columnGroup = `<colgroup>${widths.map((width) => `<col style="width:${width}%">`).join('')}</colgroup>`;
+  const cellClass = (index) => rightAligned.includes(index) ? ' class="print-number"' : '';
+  const tableRows = rows.length
+    ? rows.map((row, rowIndex) => `<tr><td${cellClass(0)}>${rowIndex + 1}</td>${row.map((value, index) => `<td${cellClass(index + 1)}>${escapeHtml(value)}</td>`).join('')}</tr>`).join('')
+    : `<tr><td colspan="${columns.length}">No records match the selected filters.</td></tr>`;
+  const totalRow = rows.length && totalValues
+    ? `<table class="list-print-total">${columnGroup}<tbody><tr><th colspan="${totalLabelSpan}">Total</th>${totalValues.map((value, index) => `<td${cellClass(totalLabelSpan + index)}>${escapeHtml(value)}</td>`).join('')}</tr></tbody></table>`
+    : '';
+  printRoot.innerHTML = `
+    <header class="product-print-heading">
+      <div><h1>${escapeHtml(title)}</h1><p>${escapeHtml(filters)}</p></div>
+      <p>Printed ${new Intl.DateTimeFormat('en-GB').format(new Date())}</p>
+    </header>
+    <table class="list-print-table">
+      ${columnGroup}
+      <thead><tr>${columns.map((column, index) => `<th${cellClass(index)}>${escapeHtml(column)}</th>`).join('')}</tr></thead>
+      <tbody>${tableRows}</tbody>
+    </table>
+    ${totalRow}`;
+  const cleanup = () => document.body.classList.remove('printing-list');
+  window.addEventListener('afterprint', cleanup, { once: true });
+  document.body.classList.add('printing-list');
+  window.print();
+}
+
+function printFilterSummary(dateFrom, dateTo, storeName, search) {
+  const dateRange = dateFrom || dateTo
+    ? `${dateFrom ? formatDate(dateFrom) : 'Any date'} - ${dateTo ? formatDate(dateTo) : 'Any date'}`
+    : 'All dates';
+  return [`Date: ${dateRange}`, `Store: ${storeName}`, ...(search ? [`Search: ${search}`] : [])].join(' | ');
+}
+
 function escapeHtml(value) { return String(value ?? '').replace(/[&<>'"]/g, (char) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', "'":'&#39;', '"':'&quot;' }[char])); }
 function formatDate(value) { return new Intl.DateTimeFormat('en-GB').format(new Date(`${value}T00:00:00`)); }
+function formatPaymentDate(value) { return value ? formatDate(String(value).slice(0, 10)) : '-'; }
 function today() { return new Date().toISOString().slice(0, 10); }
 function parseMoneyInput(value) { return Number(String(value).replace(/[^0-9]/g, '')) || 0; }
+
+function requestPaymentDate() {
+  const dialog = $('#paymentDateDialog');
+  const form = $('#paymentDateForm');
+  const input = $('#paymentDateInput');
+  if (!dialog || !form || !input) throw new Error('Payment date dialog is unavailable');
+
+  const localToday = new Date();
+  localToday.setMinutes(localToday.getMinutes() - localToday.getTimezoneOffset());
+  input.value = localToday.toISOString().slice(0, 10);
+  dialog.returnValue = 'cancel';
+
+  return new Promise((resolve) => {
+    const onSubmit = (event) => {
+      event.preventDefault();
+      if (input.value) dialog.close('confirm');
+    };
+    const onClose = () => {
+      form.removeEventListener('submit', onSubmit);
+      resolve(dialog.returnValue === 'confirm' ? input.value : null);
+    };
+    form.addEventListener('submit', onSubmit);
+    dialog.addEventListener('close', onClose, { once: true });
+    dialog.showModal();
+  });
+}
+
+$('#cancelPaymentDate')?.addEventListener('click', () => $('#paymentDateDialog').close('cancel'));
 
 function renderInvoiceLines() {
   const stockByProduct = new Map(state.stock.map((product) => [product.product_id, product]));
   $('#invoiceItems').innerHTML = invoiceLines.map((line, index) => `
     <div class="invoice-line" data-index="${index}">
-      <label class="quantity-with-unit"><input class="invoice-quantity" type="number" min="1" max="${line.maxQuantity || ''}" step="1" value="${line.quantity || ''}" placeholder="Qty" aria-label="Quantity"><span>${escapeHtml(line.unit || 'PCK')}</span></label>
+      <label class="quantity-with-unit"><input class="invoice-quantity" type="number" min="1" max="${line.maxQuantity || ''}" step="1" value="${line.quantity || ''}" placeholder="Qty" aria-label="Quantity"></label>
+      <span class="invoice-unit">${escapeHtml(line.unit || 'PCK')}</span>
       <input class="invoice-product" list="invoiceProductOptions" value="${escapeHtml(line.productName)}" placeholder="Search product" aria-label="Product">
+      <input class="invoice-description" type="text" value="${escapeHtml(line.description || '')}" placeholder="Optional" aria-label="Description">
       <input class="invoice-price" type="text" inputmode="numeric" value="${line.unitPrice || ''}" placeholder="50000" aria-label="Unit price">
       <strong class="invoice-line-total">${rupiah(line.quantity * line.unitPrice)}</strong>
       <button class="remove-line" type="button" data-index="${index}" title="Remove line" aria-label="Remove line">×</button>
@@ -90,6 +254,7 @@ function saveInvoiceDraft() {
       productName: line.productName,
       quantity: line.quantity,
       unit: line.unit,
+      description: line.description,
       unitPrice: line.unitPrice,
     })),
   };
@@ -105,6 +270,7 @@ function restoreInvoiceDraft() {
     $('#invoiceDate').value = draft.invoiceDate || today();
     $('#invoiceCustomer').value = draft.customer || '';
     $('#invoiceAddress').value = draft.address || '';
+    syncInvoiceAutocomplete('restore');
     $('#invoiceReceiver').value = draft.receiver || '';
     $('#invoiceNotes').value = draft.notes || '';
     $('#invoiceDoNumber').value = draft.doNumber || '';
@@ -117,6 +283,7 @@ function restoreInvoiceDraft() {
         productName: product?.name || line.productName || '',
         quantity: Number(line.quantity) || 0,
         unit: product?.unit || line.unit || 'PCK',
+        description: line.description || '',
         maxQuantity: Number(stock?.qty_on_hand || 0),
         unitPrice: Number(line.unitPrice) || 0,
       };
@@ -132,7 +299,8 @@ function restoreInvoiceDraft() {
 function resetInvoice() {
   $('#invoiceForm').reset();
   $('#invoiceDate').value = today();
-  invoiceLines = [{ quantity: 0, productId: null, productName: '', unit: 'PCK', maxQuantity: 0, unitPrice: 0 }];
+  renderInvoiceAutocompleteOptions();
+  invoiceLines = [{ quantity: 0, productId: null, productName: '', unit: 'PCK', description: '', maxQuantity: 0, unitPrice: 0 }];
   $('#invoiceError').textContent = '';
   renderInvoiceLines();
 }
@@ -140,6 +308,15 @@ function resetInvoice() {
 function clearInvoiceDraft() {
   localStorage.removeItem(invoiceDraftKey);
   resetInvoice();
+}
+
+function addInvoiceLine(focusQuantity = false) {
+  const activeInput = document.activeElement;
+  if (activeInput.matches('.invoice-line input')) readInvoiceLine(activeInput);
+  invoiceLines.push({ quantity: 0, productId: null, productName: '', unit: 'PCK', description: '', maxQuantity: 0, unitPrice: 0 });
+  renderInvoiceLines();
+  saveInvoiceDraft();
+  if (focusQuantity) $('#invoiceItems .invoice-line:last-child .invoice-quantity')?.focus();
 }
 
 async function downloadInvoicePdf(invoiceId) {
@@ -168,10 +345,11 @@ function readInvoiceLine(element) {
     quantity: Number(row.querySelector('.invoice-quantity').value) || 0,
     productName: selectedProduct?.name || productInput.value,
     unit: selectedProduct?.unit || 'PCK',
+    description: row.querySelector('.invoice-description').value.trim(),
     maxQuantity: selectedStock,
     unitPrice: parseMoneyInput(row.querySelector('.invoice-price').value),
   };
-  row.querySelector('.quantity-with-unit span').textContent = invoiceLines[index].unit;
+  row.querySelector('.invoice-unit').textContent = invoiceLines[index].unit;
   row.querySelector('.invoice-quantity').max = selectedStock || '';
   row.querySelector('.invoice-line-total').textContent = rupiah(invoiceLines[index].quantity * invoiceLines[index].unitPrice);
   $('#invoiceTotal').textContent = rupiah(invoiceLines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0));
@@ -186,7 +364,7 @@ function showPage(page) {
 
 async function loadData() {
   [state.purchases, state.stores, state.products, state.stock] = await Promise.all([api('/api/purchases'), api('/api/stores'), api('/api/products'), api('/api/stock')]);
-  renderStores(); renderRows();
+  renderStores(); renderInvoiceAutocompleteOptions(); renderRows();
   if ($('#invoiceItems') && !restoreInvoiceDraft()) renderInvoiceLines();
 }
 
@@ -226,7 +404,8 @@ function openEditDialog(purchase) {
 $('#addItemButton')?.addEventListener('click', openDialog);
 $('#closeDialog')?.addEventListener('click', closeDialog);
 $('#cancelDialog')?.addEventListener('click', closeDialog);
-['searchInput', 'dateFilter', 'storeFilter'].forEach((id) => $(`#${id}`)?.addEventListener('input', renderRows));
+['searchInput', 'dateFromFilter', 'dateToFilter', 'storeFilter'].forEach((id) => $(`#${id}`)?.addEventListener('input', renderRows));
+$('#printProductsButton')?.addEventListener('click', printProductsAsPdf);
 $('#purchaseRows')?.addEventListener('click', async (event) => {
   const action = event.target.closest('.edit-purchase, .delete-purchase');
   if (!action) return;
@@ -265,39 +444,72 @@ loadData().catch((error) => {
   if ($('#purchaseRows')) $('#purchaseRows').innerHTML = `<tr><td class="empty-state" colspan="8">${escapeHtml(error.message)}</td></tr>`;
 });
 
-$('#addInvoiceLine')?.addEventListener('click', () => {
-  invoiceLines.push({ quantity: 0, productId: null, productName: '', unit: 'PCK', maxQuantity: 0, unitPrice: 0 });
-  renderInvoiceLines();
-  saveInvoiceDraft();
-});
+$('#addInvoiceLine')?.addEventListener('click', () => addInvoiceLine());
 $('#invoiceItems')?.addEventListener('input', (event) => { readInvoiceLine(event.target); saveInvoiceDraft(); });
 $('#invoiceItems')?.addEventListener('change', (event) => { readInvoiceLine(event.target); saveInvoiceDraft(); });
+$('#invoiceItems')?.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' || !event.target.matches('.invoice-line input')) return;
+  event.preventDefault();
+  addInvoiceLine(true);
+});
+$('#invoiceItems')?.addEventListener('keydown', (event) => {
+  if (!['ArrowLeft', 'ArrowRight'].includes(event.key) || !event.target.matches('.invoice-line input')) return;
+  const input = event.target;
+  const atBoundary = input.type === 'number'
+    || (event.key === 'ArrowLeft'
+      ? input.selectionStart === 0 && input.selectionEnd === 0
+      : input.selectionStart === input.value.length && input.selectionEnd === input.value.length);
+  if (!atBoundary) return;
+  const inputs = [...$('#invoiceItems').querySelectorAll('.invoice-line input')];
+  const targetIndex = inputs.indexOf(input) + (event.key === 'ArrowLeft' ? -1 : 1);
+  if (targetIndex < 0 || targetIndex >= inputs.length) return;
+  event.preventDefault();
+  inputs[targetIndex].focus();
+});
 $('#invoiceItems')?.addEventListener('click', (event) => {
   if (!event.target.classList.contains('remove-line')) return;
   invoiceLines.splice(Number(event.target.dataset.index), 1);
-  if (!invoiceLines.length) invoiceLines.push({ quantity: 0, productId: null, productName: '', unit: 'PCK', maxQuantity: 0, unitPrice: 0 });
+  if (!invoiceLines.length) invoiceLines.push({ quantity: 0, productId: null, productName: '', unit: 'PCK', description: '', maxQuantity: 0, unitPrice: 0 });
   renderInvoiceLines();
   saveInvoiceDraft();
 });
 $('#resetInvoice')?.addEventListener('click', clearInvoiceDraft);
+$('#invoiceCustomer')?.addEventListener('input', () => syncInvoiceAutocomplete('customer'));
+$('#invoiceAddress')?.addEventListener('input', () => syncInvoiceAutocomplete('address'));
 $('#invoiceForm')?.addEventListener('input', (event) => {
   if (!event.target.closest('#invoiceItems')) saveInvoiceDraft();
 });
 $('#invoiceForm')?.addEventListener('change', (event) => {
   if (!event.target.closest('#invoiceItems')) saveInvoiceDraft();
 });
+$('#invoiceForm')?.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && !event.target.matches('textarea')) event.preventDefault();
+});
 $('#invoiceForm')?.addEventListener('submit', async (event) => {
   event.preventDefault();
   $('#invoiceError').textContent = '';
   try {
+    const customerName = $('#invoiceCustomer').value.trim();
+    const customerAddress = $('#invoiceAddress').value.trim();
+    const matchingCustomers = invoiceCustomers().filter((store) => store.name.toLowerCase() === customerName.toLowerCase()
+      && String(store.address || '').trim().toLowerCase() === customerAddress.toLowerCase());
+    const sameNameCustomers = invoiceCustomers().filter((store) => store.name.toLowerCase() === customerName.toLowerCase());
+    if (!customerName) throw new Error('Enter a customer name');
+    if (!customerAddress && sameNameCustomers.length > 1) throw new Error('Enter the customer address to distinguish customers with the same name');
     const payload = {
       invoiceDate: $('#invoiceDate').value,
-      storeName: $('#invoiceCustomer').value.trim(),
-      address: $('#invoiceAddress').value.trim() || null,
+      ...(matchingCustomers.length === 1
+        ? { storeId: matchingCustomers[0].id }
+        : { storeName: customerName, address: customerAddress || null }),
       receiverName: $('#invoiceReceiver').value.trim() || null,
       poNumber: $('#invoiceNotes').value.trim() || null,
       doNumber: $('#invoiceDoNumber').value.trim() || undefined,
-      items: invoiceLines.map((line) => ({ productId: line.productId, quantity: Number(line.quantity), unitPrice: Number(line.unitPrice) })),
+      items: invoiceLines.map((line) => ({
+        productId: line.productId,
+        quantity: Number(line.quantity),
+        unitPrice: Number(line.unitPrice),
+        description: line.description,
+      })),
     };
     if (invoiceLines.some((line) => !line.productId || line.quantity < 1 || line.quantity > line.maxQuantity || line.unitPrice < 0)) {
       throw new Error('Choose a stocked product and enter a quantity within available stock');
@@ -331,18 +543,54 @@ async function loadTransactions() {
   const detailId = new URLSearchParams(window.location.search).get('id');
   if (detailId) { $('#transactionListView').hidden = true; $('#transactionDetailView').hidden = false; await renderTransactionDetail(Number(detailId)); return; }
   const [invoices, stores] = await Promise.all([api(`/api/invoices?status=${history ? 'paid' : 'unpaid'}`), api('/api/stores')]);
+  let visibleRows = [];
   $('#transactionTitle').textContent = history ? 'History' : 'Transaction Page';
   document.querySelectorAll('.transaction-tab').forEach((tab) => tab.classList.toggle('active', history === tab.href.includes('history=1')));
+  $('#transactionRows').closest('table').querySelector('thead tr').innerHTML = `<th>From</th><th>Date</th>${history ? '<th>Paid Date</th>' : ''}<th>D/O</th><th>Cust</th><th>Total Price</th><th>Status</th><th aria-label="Actions"></th>`;
   $('#transactionStore').innerHTML = '<option value="">All stores</option>' + stores.map((store) => `<option value="${store.id}">${escapeHtml(store.name)}</option>`).join('');
   const render = () => {
     const storeId = $('#transactionStore').value;
     const query = $('#transactionSearch').value.toLowerCase().trim();
-    const rows = invoices.filter((invoice) => (!storeId || String(invoice.store_id) === storeId) && (!query || `${invoice.store_name} ${invoice.do_number} ${invoice.po_number || ''}`.toLowerCase().includes(query)));
-    $('#transactionRows').innerHTML = rows.length ? rows.map((invoice) => `<tr><td>${escapeHtml(invoice.store_name)}</td><td>${formatDate(invoice.invoice_date)}</td><td>${escapeHtml(invoice.do_number)}</td><td>${escapeHtml(invoice.po_number || '-')}</td><td>${rupiah(invoice.total_amount)}</td><td><span class="transaction-status ${history ? 'paid' : 'unpaid'}">${history ? 'PAID' : invoice.status}</span></td><td><div class="transaction-actions"><button class="transaction-action download-pdf" type="button" data-id="${invoice.id}" title="Download PDF" aria-label="Download PDF">⤓</button><a class="transaction-action" title="Open detail" href="/transaction.html?id=${invoice.id}">◉</a></div></td></tr>`).join('') : '<tr><td class="empty-state" colspan="7">No transactions found.</td></tr>';
+    const dateFrom = $('#transactionFromDate').value;
+    const dateTo = $('#transactionToDate').value;
+    visibleRows = invoices.filter((invoice) => {
+      const dateMatch = (!dateFrom || invoice.invoice_date >= dateFrom)
+        && (!dateTo || invoice.invoice_date <= dateTo);
+      return dateMatch
+        && (!storeId || String(invoice.store_id) === storeId)
+        && (!query || `${invoice.store_name} ${invoice.do_number} ${invoice.po_number || ''}`.toLowerCase().includes(query));
+    });
+    $('#transactionRows').innerHTML = visibleRows.length ? visibleRows.map((invoice) => `<tr><td>${escapeHtml(invoice.store_name)}</td><td>${formatDate(invoice.invoice_date)}</td>${history ? `<td>${formatPaymentDate(invoice.last_paid_at)}</td>` : ''}<td>${escapeHtml(invoice.do_number)}</td><td>${escapeHtml(invoice.po_number || '-')}</td><td>${rupiah(invoice.total_amount)}</td><td><span class="transaction-status ${history ? 'paid' : 'unpaid'}">${history ? 'PAID' : invoice.status}</span></td><td><div class="transaction-actions"><button class="transaction-action download-pdf" type="button" data-id="${invoice.id}" title="Download PDF" aria-label="Download PDF">⤓</button><a class="transaction-action" title="Open detail" href="/transaction.html?id=${invoice.id}">◉</a></div></td></tr>`).join('') : `<tr><td class="empty-state" colspan="${history ? 8 : 7}">No transactions found.</td></tr>`;
   };
   render();
-  $('#transactionSearch')?.addEventListener('input', render);
+  ['transactionSearch', 'transactionFromDate', 'transactionToDate'].forEach((id) => $(`#${id}`)?.addEventListener('input', render));
   $('#transactionStore')?.addEventListener('change', render);
+  $('#printTransactionsButton')?.addEventListener('click', () => {
+    const totalPrice = visibleRows.reduce((sum, invoice) => sum + Number(invoice.total_amount || 0), 0);
+    printListTable({
+      title: history ? 'Transaction History' : 'Transaction Summary',
+      filters: printFilterSummary(
+        $('#transactionFromDate').value,
+        $('#transactionToDate').value,
+        $('#transactionStore').selectedOptions[0]?.textContent || 'All stores',
+        $('#transactionSearch').value.trim(),
+      ),
+      headers: ['From', 'Date', ...(history ? ['Paid Date'] : []), 'D/O', 'Cust', 'Total Price', 'Status'],
+      rows: visibleRows.map((invoice) => [
+        invoice.store_name,
+        formatDate(invoice.invoice_date),
+        ...(history ? [formatPaymentDate(invoice.last_paid_at)] : []),
+        invoice.do_number,
+        invoice.po_number || '-',
+        rupiah(invoice.total_amount),
+        history ? 'PAID' : invoice.status.toUpperCase(),
+      ]),
+      widths: history ? [4, 13, 9, 10, 11, 17, 22, 14] : [5, 16, 12, 13, 19, 21, 14],
+      rightAligned: [history ? 6 : 5],
+      totalLabelSpan: history ? 6 : 5,
+      totalValues: [rupiah(totalPrice), ''],
+    });
+  });
 }
 
 async function renderTransactionDetail(invoiceId) {
@@ -351,7 +599,12 @@ async function renderTransactionDetail(invoiceId) {
     const formatAmount = (value) => new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(value || 0);
     const priceWidth = Math.max(...items.map((item) => formatAmount(item.sell_price).length), 1);
     const totalWidth = Math.max(...items.map((item) => formatAmount(item.line_total).length), 1);
-    return `<div class="transaction-print-page"><div class="detail-head"><div class="detail-brand"><div class="company-logo">M</div><div><h2>REZEKI MAKMUR</h2><p>Plastics and Other Resto Supplies</p></div></div><div class="detail-do"><strong>D/O NO.</strong><span>${escapeHtml(invoice.do_number)}</span></div><div class="detail-meta"><div><strong>TGL.</strong>${formatDate(invoice.invoice_date)}</div><div><strong>D/O NO.</strong>${escapeHtml(invoice.do_number)}</div><div><strong>Kepada</strong>${escapeHtml(invoice.store_name)}</div><div><strong>Alamat</strong>${escapeHtml(invoice.store_address || '-')}</div></div></div><table class="detail-items"><thead><tr><th>QTY</th><th>Item</th><th>Price</th><th>Total Price</th></tr></thead><tbody>${items.map((item) => `<tr><td>${item.quantity} ${escapeHtml(item.unit)}</td><td>${escapeHtml(item.product_name)}</td><td>${printRupiah(item.sell_price, priceWidth)}</td><td>${printRupiah(item.line_total, totalWidth)}</td></tr>`).join('')}</tbody></table><div class="detail-bottom"><div class="detail-po"><strong>PO CUST.</strong><span>${escapeHtml(invoice.po_number || '-')}</span></div><div class="detail-total"><span>Total Rp.</span><strong>${rupiah(total)}</strong></div></div><div class="detail-footer"><div><span>Yang menerima.</span><div class="detail-signature">${escapeHtml(invoice.receiver_name || '')}</div></div><div><span>Hormat kami.</span><div class="detail-signature"></div></div></div></div>`;
+    return `<div class="transaction-print-page">
+      <div class="detail-head"><div class="detail-brand"><div class="company-logo">M</div><div><h2>REZEKI MAKMUR</h2><p>Plastics and Other Resto Supplies</p></div></div><div class="detail-do"><strong>D/O NO.</strong><span>${escapeHtml(invoice.do_number)}</span></div><div class="detail-meta"><div><strong>TGL.</strong>${formatDate(invoice.invoice_date)}</div><div><strong>D/O NO.</strong>${escapeHtml(invoice.do_number)}</div><div><strong>Kepada</strong>${escapeHtml(invoice.store_name)}</div><div><strong>Alamat</strong>${escapeHtml(invoice.store_address || '-')}</div></div></div>
+      <table class="detail-items"><thead><tr><th>QTY</th><th>Unit</th><th>Item</th><th>DESC</th><th>Price</th><th>Total Price</th></tr></thead><tbody>${items.map((item) => `<tr><td>${item.quantity}</td><td>${escapeHtml(item.unit)}</td><td>${escapeHtml(item.product_name)}</td><td>${escapeHtml(item.description || '')}</td><td>${printRupiah(item.sell_price, priceWidth)}</td><td>${printRupiah(item.line_total, totalWidth)}</td></tr>`).join('')}</tbody></table>
+      <div class="detail-bottom"><div class="detail-po"><strong>PO CUST.</strong><span>${escapeHtml(invoice.po_number || '-')}</span></div><div class="detail-total"><span>Total Rp.</span><strong>${rupiah(total)}</strong></div></div>
+      <div class="detail-footer"><div><span>Yang menerima.</span><div class="detail-signature">${escapeHtml(invoice.receiver_name || '')}</div></div><div><span>Hormat kami.</span><div class="detail-signature"></div></div></div>
+    </div>`;
   };
   const printPages = [];
   for (let index = 0; index < invoice.items.length; index += 12) {
@@ -366,10 +619,23 @@ async function renderTransactionDetail(invoiceId) {
   const formatAmount = (value) => new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(value || 0);
   const priceWidth = Math.max(...invoice.items.map((item) => formatAmount(item.sell_price).length), 1);
   const totalWidth = Math.max(...invoice.items.map((item) => formatAmount(item.line_total).length), 1);
-  $('#transactionDetail').innerHTML = `<div class="detail-head"><div class="detail-brand"><div class="company-logo">M</div><div><h2>REZEKI MAKMUR</h2><p>Plastics and Other Resto Supplies</p></div></div><div class="detail-do"><strong>D/O NO.</strong><span>${escapeHtml(invoice.do_number)}</span></div><div class="detail-meta"><div><strong>TGL.</strong>${formatDate(invoice.invoice_date)}</div><div><strong>D/O NO.</strong>${escapeHtml(invoice.do_number)}</div><div><strong>Kepada</strong>${escapeHtml(invoice.store_name)}</div><div><strong>Alamat</strong>${escapeHtml(invoice.store_address || '-')}</div></div></div><table class="detail-items"><thead><tr><th>QTY</th><th>Item</th><th>Price</th><th>Total Price</th></tr></thead><tbody>${invoice.items.map((item) => `<tr><td>${item.quantity} ${escapeHtml(item.unit)}</td><td>${escapeHtml(item.product_name)}</td><td>${printRupiah(item.sell_price, priceWidth)}</td><td>${printRupiah(item.line_total, totalWidth)}</td></tr>`).join('')}</tbody></table><div class="detail-bottom"><div class="detail-po"><strong>PO CUST.</strong><span>${escapeHtml(invoice.po_number || '-')}</span></div><div class="detail-total"><span>Total Rp.</span><strong>${rupiah(invoice.total_amount)}</strong></div></div><p id="detailError" class="detail-error"></p><div class="detail-footer"><div><span>Yang menerima.</span><div class="detail-signature">${escapeHtml(invoice.receiver_name || '')}</div></div><button id="markPaidButton" class="paid-button" type="button">PAID</button><div><span>Hormat kami.</span><div class="detail-signature"></div></div></div>`;
+  $('#transactionDetail').innerHTML = `<div class="detail-head"><div class="detail-brand"><div class="company-logo">M</div><div><h2>REZEKI MAKMUR</h2><p>Plastics and Other Resto Supplies</p></div></div><div class="detail-do"><strong>D/O NO.</strong><span>${escapeHtml(invoice.do_number)}</span></div><div class="detail-meta"><div><strong>TGL.</strong>${formatDate(invoice.invoice_date)}</div><div><strong>D/O NO.</strong>${escapeHtml(invoice.do_number)}</div><div><strong>Kepada</strong>${escapeHtml(invoice.store_name)}</div><div><strong>Alamat</strong>${escapeHtml(invoice.store_address || '-')}</div></div></div><table class="detail-items"><thead><tr><th>QTY</th><th>Unit</th><th>Item</th><th>DESC</th><th>Price</th><th>Total Price</th></tr></thead><tbody>${invoice.items.map((item) => `<tr><td>${item.quantity}</td><td>${escapeHtml(item.unit)}</td><td>${escapeHtml(item.product_name)}</td><td>${escapeHtml(item.description || '')}</td><td>${printRupiah(item.sell_price, priceWidth)}</td><td>${printRupiah(item.line_total, totalWidth)}</td></tr>`).join('')}</tbody></table><div class="detail-bottom"><div class="detail-po"><strong>PO CUST.</strong><span>${escapeHtml(invoice.po_number || '-')}</span></div><div class="detail-total"><span>Total Rp.</span><strong>${rupiah(invoice.total_amount)}</strong></div></div><p id="detailError" class="detail-error"></p><div class="detail-footer"><div><span>Yang menerima.</span><div class="detail-signature">${escapeHtml(invoice.receiver_name || '')}</div></div><button id="markPaidButton" class="paid-button" type="button">PAID</button><div><span>Hormat kami.</span><div class="detail-signature"></div></div></div>`;
   $('#transactionDetail').insertAdjacentHTML('beforebegin', `<div id="transactionPrintPages" class="${hasMultiplePages ? 'has-multiple-pages' : ''}">${printPages.join('')}</div>`);
   $('#transactionDetail').insertAdjacentHTML('beforeend', '<div class="detail-actions"><button id="wrongInputButton" class="secondary-button" type="button">Wrong input</button><button id="deleteInvoiceButton" class="danger-button" type="button">Delete</button></div>');
-  $('#markPaidButton').addEventListener('click', async () => { if (!window.confirm('Confirm this invoice as fully paid?')) return; try { await api(`/api/invoices/${invoice.id}/payments`, { method: 'POST', body: JSON.stringify({ amount: invoice.balance, method: 'cash' }) }); window.location.href = '/transaction.html?history=1'; } catch (error) { $('#detailError').textContent = error.message; } });
+  $('#markPaidButton').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      const paymentDate = await requestPaymentDate();
+      if (!paymentDate) return;
+      await api(`/api/invoices/${invoice.id}/payments`, {
+        method: 'POST',
+        body: JSON.stringify({ amount: invoice.balance, method: 'cash', paymentDate }),
+      });
+      window.location.href = '/transaction.html?history=1';
+    } catch (error) { $('#detailError').textContent = error.message; }
+    finally { button.disabled = false; }
+  });
   const removeInvoice = async (message, destination) => { if (!window.confirm(message)) return; try { await api(`/api/invoices/${invoice.id}`, { method: 'DELETE' }); window.location.href = destination; } catch (error) { $('#detailError').textContent = error.message; } };
   $('#wrongInputButton').addEventListener('click', () => removeInvoice('This invoice is wrong input. Delete it and return stock?', '/invoice.html'));
   $('#deleteInvoiceButton').addEventListener('click', () => removeInvoice('Delete this invoice permanently?', '/transaction.html'));
@@ -377,7 +643,13 @@ async function renderTransactionDetail(invoiceId) {
   $('#downloadTransactionPdf')?.addEventListener('click', () => downloadInvoicePdf(invoice.id).catch((error) => window.alert(error.message)));
 }
 
-loadTransactions().catch((error) => { if ($('#transactionRows')) $('#transactionRows').innerHTML = `<tr><td class="empty-state" colspan="7">${escapeHtml(error.message)}</td></tr>`; if ($('#transactionDetail')) $('#transactionDetail').innerHTML = `<p class="detail-error">${escapeHtml(error.message)}</p>`; });
+loadTransactions().catch((error) => {
+  if ($('#transactionRows')) {
+    const columnCount = $('#transactionRows').closest('table').querySelector('thead tr').cells.length;
+    $('#transactionRows').innerHTML = `<tr><td class="empty-state" colspan="${columnCount}">${escapeHtml(error.message)}</td></tr>`;
+  }
+  if ($('#transactionDetail')) $('#transactionDetail').innerHTML = `<p class="detail-error">${escapeHtml(error.message)}</p>`;
+});
 
 document.addEventListener('click', (event) => {
   const downloadButton = event.target.closest('.download-pdf');
@@ -389,17 +661,82 @@ async function loadPayments() {
   if (!$('#paymentRows')) return;
   const history = new URLSearchParams(window.location.search).get('history') === '1';
   const purchases = await api(`/api/purchases?status=${history ? 'paid' : 'unpaid'}`);
+  let visibleRows = [];
   $('#paymentTitle').textContent = history ? 'History' : 'Payment Page';
   document.querySelectorAll('.payment-tab').forEach((tab) => {
     tab.classList.toggle('active', history === tab.href.includes('history=1'));
   });
+  $('#paymentRows').closest('table').querySelector('thead tr').innerHTML = `<th>From</th><th>Date</th>${history ? '<th>Paid Date</th>' : ''}<th>Name</th><th>QTY</th><th>Price</th><th>Total Price</th>${history ? '' : '<th>Balance</th>'}<th>Status</th><th aria-label="Actions"></th>`;
   const stores = [...new Map(purchases.map((purchase) => [purchase.store_id, purchase.store_name])).entries()];
   $('#paymentStore').innerHTML = '<option value="">All stores</option>' + stores.map(([id, name]) => `<option value="${id}">${escapeHtml(name)}</option>`).join('');
-  const render = () => { const search = $('#paymentSearch').value.toLowerCase().trim(); const storeId = $('#paymentStore').value; const rows = purchases.filter((purchase) => (!storeId || String(purchase.store_id) === storeId) && (!search || `${purchase.store_name} ${purchase.product_name}`.toLowerCase().includes(search))); $('#paymentRows').innerHTML = rows.length ? rows.map((purchase) => `<tr><td>${escapeHtml(purchase.store_name)}</td><td>${formatDate(purchase.purchase_date)}</td><td>${escapeHtml(purchase.product_name)}</td><td>${purchase.quantity} ${escapeHtml(purchase.unit)}</td><td>${rupiah(purchase.unit_price)}</td><td>${rupiah(purchase.total_amount)}</td><td>${rupiah(purchase.balance)}</td><td><span class="payment-status ${purchase.status}">${purchase.status}</span></td><td>${history ? '' : `<button class="pay-button" type="button" data-id="${purchase.id}" data-balance="${purchase.balance}">Pay</button>`}</td></tr>`).join('') : '<tr><td class="payment-empty" colspan="9">No payments found.</td></tr>'; };
-  render(); $('#paymentSearch').addEventListener('input', render); $('#paymentStore').addEventListener('change', render); $('#paymentRows').addEventListener('click', async (event) => { const button = event.target.closest('.pay-button'); if (!button) return; if (!window.confirm('Mark this purchase debt as paid?')) return; try { await api(`/api/purchases/${button.dataset.id}/payments`, { method: 'POST', body: JSON.stringify({ amount: Number(button.dataset.balance), method: 'cash' }) }); window.location.href = '/payment.html?history=1'; } catch (error) { window.alert(error.message); } });
+  const render = () => {
+    const search = $('#paymentSearch').value.toLowerCase().trim();
+    const storeId = $('#paymentStore').value;
+    const dateFrom = $('#paymentFromDate').value;
+    const dateTo = $('#paymentToDate').value;
+    visibleRows = purchases.filter((purchase) => {
+      const dateMatch = (!dateFrom || purchase.purchase_date >= dateFrom)
+        && (!dateTo || purchase.purchase_date <= dateTo);
+      return dateMatch
+        && (!storeId || String(purchase.store_id) === storeId)
+        && (!search || `${purchase.store_name} ${purchase.product_name}`.toLowerCase().includes(search));
+    });
+    $('#paymentRows').innerHTML = visibleRows.length ? visibleRows.map((purchase) => `<tr><td>${escapeHtml(purchase.store_name)}</td><td>${formatDate(purchase.purchase_date)}</td>${history ? `<td>${formatPaymentDate(purchase.last_paid_at)}</td>` : ''}<td>${escapeHtml(purchase.product_name)}</td><td>${purchase.quantity} ${escapeHtml(purchase.unit)}</td><td>${rupiah(purchase.unit_price)}</td><td>${rupiah(purchase.total_amount)}</td>${history ? '' : `<td>${rupiah(purchase.balance)}</td>`}<td><span class="payment-status ${purchase.status}">${purchase.status}</span></td><td>${history ? '' : `<button class="pay-button" type="button" data-id="${purchase.id}" data-balance="${purchase.balance}">Pay</button>`}</td></tr>`).join('') : '<tr><td class="payment-empty" colspan="9">No payments found.</td></tr>';
+  };
+  render();
+  ['paymentSearch', 'paymentFromDate', 'paymentToDate'].forEach((id) => $(`#${id}`).addEventListener('input', render));
+  $('#paymentStore').addEventListener('change', render);
+  $('#printPaymentsButton')?.addEventListener('click', () => {
+    const totalPrice = visibleRows.reduce((sum, purchase) => sum + Number(purchase.total_amount || 0), 0);
+    printListTable({
+      title: history ? 'Payment History' : 'Payment Summary',
+      filters: printFilterSummary(
+        $('#paymentFromDate').value,
+        $('#paymentToDate').value,
+        $('#paymentStore').selectedOptions[0]?.textContent || 'All stores',
+        $('#paymentSearch').value.trim(),
+      ),
+      headers: ['From', 'Date', ...(history ? ['Paid Date'] : []), 'Name', 'QTY', 'Unit', 'Price', 'Total Price', 'Status'],
+      rows: visibleRows.map((purchase) => [
+        purchase.store_name,
+        formatDate(purchase.purchase_date),
+        ...(history ? [formatPaymentDate(purchase.last_paid_at)] : []),
+        purchase.product_name,
+        Number(purchase.quantity).toLocaleString('id-ID'),
+        purchase.unit,
+        rupiah(purchase.unit_price),
+        rupiah(purchase.total_amount),
+        history ? 'PAID' : purchase.status.toUpperCase(),
+      ]),
+      widths: history ? [5, 11, 9, 10, 17, 9, 8, 10, 13, 8] : [5, 14, 10, 20, 10, 8, 11, 14, 8],
+      rightAligned: history ? [5, 7, 8] : [4, 6, 7],
+      totalLabelSpan: history ? 8 : 7,
+      totalValues: [rupiah(totalPrice), ''],
+    });
+  });
+  $('#paymentRows').addEventListener('click', async (event) => {
+    const button = event.target.closest('.pay-button');
+    if (!button) return;
+    button.disabled = true;
+    try {
+      const paymentDate = await requestPaymentDate();
+      if (!paymentDate) return;
+      await api(`/api/purchases/${button.dataset.id}/payments`, {
+        method: 'POST',
+        body: JSON.stringify({ amount: Number(button.dataset.balance), method: 'cash', paymentDate }),
+      });
+      window.location.href = '/payment.html?history=1';
+    } catch (error) { window.alert(error.message); }
+    finally { button.disabled = false; }
+  });
 }
 
-loadPayments().catch((error) => { if ($('#paymentRows')) $('#paymentRows').innerHTML = `<tr><td class="payment-empty" colspan="9">${escapeHtml(error.message)}</td></tr>`; });
+loadPayments().catch((error) => {
+  if ($('#paymentRows')) {
+    const columnCount = $('#paymentRows').closest('table').querySelector('thead tr').cells.length;
+    $('#paymentRows').innerHTML = `<tr><td class="payment-empty" colspan="${columnCount}">${escapeHtml(error.message)}</td></tr>`;
+  }
+});
 
 const incomeState = { board: null, expenses: [], categories: [] };
 const incomeMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -429,29 +766,9 @@ function renderBarChart(container, points, { signed = false, labelEvery = 1, emp
     return `<line class="${value === 0 ? 'chart-axis' : 'chart-grid'}" x1="${pad.left}" y1="${scale(value).toFixed(1)}" x2="${width - pad.right}" y2="${scale(value).toFixed(1)}"></line>`
       + (duplicateValue ? '' : `<text class="chart-label" x="${pad.left}" y="${(scale(value) - 3).toFixed(1)}">${compactMoney(value)}</text>`);
   }).join('');
-  const valuePositions = [];
-  points.forEach((point, index) => {
-    if (!point.value) {
-      valuePositions.push(null);
-      return;
-    }
-    const x = pad.left + slot * index + (slot - barWidth) / 2 + barWidth / 2;
-    const y = scale(signed ? Math.abs(point.value) : point.value) - 5;
-    const previous = points[index - 1];
-    const previousY = previous?.value ? scale(signed ? Math.abs(previous.value) : previous.value) - 5 : null;
-    const previousPosition = valuePositions[index - 1];
-    const crowded = signed && previous?.value && previousPosition
-      && Math.abs(x - previousPosition.x) < 42 && Math.abs(y - previousY) < 16;
-    if (crowded) {
-      previousPosition.x -= 4;
-      previousPosition.anchor = 'end';
-      valuePositions.push({ x: x + 4, y, anchor: 'start' });
-    } else {
-      valuePositions.push({ x, y, anchor: 'middle' });
-    }
-  });
   const bars = points.map((point, index) => {
     const x = pad.left + slot * index + (slot - barWidth) / 2;
+    const valueY = scale(totals[index]) - 5;
     let cursor = 0;
     const segments = point.segments.map((segment) => {
       if (segment.value === 0 || (!signed && segment.value < 0)) return '';
@@ -459,13 +776,13 @@ function renderBarChart(container, points, { signed = false, labelEvery = 1, emp
       const from = scale(signed ? 0 : cursor);
       const to = scale(signed ? segmentValue : cursor + segmentValue);
       if (!signed) cursor += segment.value;
-      return `<rect x="${x.toFixed(1)}" y="${Math.min(from, to).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${Math.max(1, Math.abs(to - from)).toFixed(1)}" rx="2" fill="${segment.color}"></rect>`;
+      const segmentTitle = `${point.title || point.label} - ${segment.label}: ${rupiah(segment.value)}`;
+      const segmentValueLabel = `<text class="chart-value" x="${(x + barWidth / 2).toFixed(1)}" y="${valueY.toFixed(1)}" text-anchor="middle">${compactMoney(segment.value)}</text>`;
+      return `<g class="chart-segment" tabindex="0" aria-label="${escapeHtml(segmentTitle)}"><title>${escapeHtml(segmentTitle)}</title><rect x="${x.toFixed(1)}" y="${Math.min(from, to).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${Math.max(1, Math.abs(to - from)).toFixed(1)}" rx="2" fill="${segment.color}"></rect>${segmentValueLabel}</g>`;
     }).join('');
     const label = index % labelEvery === 0 || index === points.length - 1
       ? `<text class="chart-label" x="${(x + barWidth / 2).toFixed(1)}" y="${height - 6}" text-anchor="middle">${escapeHtml(point.label)}</text>` : '';
-    const valuePosition = valuePositions[index];
-    const value = valuePosition ? `<text class="chart-value" x="${valuePosition.x.toFixed(1)}" y="${valuePosition.y.toFixed(1)}" text-anchor="${valuePosition.anchor}">${compactMoney(point.value)}</text>` : '';
-    return `<g><title>${escapeHtml(point.title || point.label)}: ${rupiah(point.value)}</title>${segments}${value}${label}</g>`;
+    return `<g>${segments}${label}</g>`;
   }).join('');
   container.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(empty)}">${grid}${bars}</svg>`;
 }
@@ -478,7 +795,7 @@ const sumRows = (rows) => rows.reduce((total, row) => ({
 const rowWithTotals = (row) => ({ ...row, income: row.piutang + row.collected, outcome: row.hutang + row.hutang_paid + row.others, profit: row.piutang + row.collected - row.hutang - row.hutang_paid - row.others });
 const profitPoints = (items) => items.map((item) => ({
   label: item.label, title: item.period, value: item.row.profit,
-  segments: [{ value: item.row.profit, color: item.row.profit < 0 ? '#b34f45' : '#2f9b6a' }],
+  segments: [{ label: 'Profit', value: item.row.profit, color: item.row.profit < 0 ? '#b34f45' : '#2f9b6a' }],
 }));
 
 function renderIncomePage() {
@@ -511,11 +828,11 @@ function renderIncomePage() {
   renderBarChart($('#yearProfitChart'), profitPoints(yearRows), { signed: true, empty: 'No profit recorded in this year yet.' });
   renderBarChart($('#incomeChart'), yearRows.map((item) => ({
     label: item.label, title: item.period, value: item.row.income,
-    segments: [{ value: item.row.piutang, color: incomeColors.piutang }, { value: item.row.collected, color: incomeColors.collected }],
+    segments: [{ label: 'Piutang', value: item.row.piutang, color: incomeColors.piutang }, { label: 'Clean profit', value: item.row.collected, color: incomeColors.collected }],
   })), { labelEvery: 1, empty: 'No income recorded in this year yet.' });
   renderBarChart($('#outcomeChart'), yearRows.map((item) => ({
     label: item.label, title: item.period, value: item.row.outcome,
-    segments: [{ value: item.row.hutang, color: incomeColors.hutang }, { value: item.row.hutang_paid, color: incomeColors.hutang_paid }, { value: item.row.others, color: incomeColors.others }],
+    segments: [{ label: 'Hutang', value: item.row.hutang, color: incomeColors.hutang }, { label: 'Hutang dibayar', value: item.row.hutang_paid, color: incomeColors.hutang_paid }, { label: 'Others', value: item.row.others, color: incomeColors.others }],
   })), { labelEvery: 1, empty: 'No outcome recorded in this year yet.' });
   renderBarChart($('#profitChart'), profitPoints(yearRows), { signed: true, labelEvery: 1, empty: 'No profit recorded in this year yet.' });
   renderOthers(year, month);

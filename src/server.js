@@ -135,6 +135,15 @@ function requiredDate(value, field) {
   return value;
 }
 
+function requiredPaymentDate(value) {
+  const date = requiredDate(value, 'paymentDate');
+  const parsedDate = new Date(`${date}T00:00:00.000Z`);
+  if (!Number.isFinite(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date) {
+    fail('paymentDate must be a valid date');
+  }
+  return date;
+}
+
 function getProduct(productId) {
   const product = db.prepare('SELECT * FROM products WHERE id = ? AND is_active = 1').get(productId);
   if (!product) fail('Active product not found', 404);
@@ -218,7 +227,7 @@ function createInvoicePdf(invoice, items) {
       drawLine(390, 140, 390, 125);
     }
     drawText(405, 130, 9, 'Total Rp.', true);
-    drawText(475, 130, 9, money(totalAmount), true);
+    drawText(475, 130, 9, money(totalAmount));
     drawText(70, 112, 9, 'Yang menerima.');
     drawText(390, 112, 9, 'Hormat kami.');
     drawLine(70, 87, 170, 87);
@@ -230,6 +239,10 @@ function createInvoicePdf(invoice, items) {
   const right = 559;
   const drawPage = (target, pageItems, totalAmount, useMainCommands = false) => {
     const drawText = useMainCommands ? text : (x, y, size, value, bold = false) => textOn(target, x, y, size, value, bold);
+    const drawRightText = (rightX, y, size, value, bold = false) => {
+      const label = String(value ?? '');
+      drawText(rightX - label.length * size * 0.556, y, size, label, bold);
+    };
     const drawLine = useMainCommands ? line : (x1, y1, x2, y2) => lineOn(target, x1, y1, x2, y2);
     const drawBox = useMainCommands ? box : (x, y, width, height) => boxOn(target, x, y, width, height);
     drawText(left, 395, 16, 'REZEKI MAKMUR', true);
@@ -250,13 +263,17 @@ function createInvoicePdf(invoice, items) {
     drawText(46, 363, 8, 'D/O NO.');
     drawText(125, 363, 8, invoice.do_number);
     drawText(45, 325, 9, 'QTY', true);
-    drawText(145, 325, 9, 'Name', true);
+    drawText(100, 325, 9, 'Unit', true);
+    drawText(155, 325, 9, 'Item', true);
+    drawText(275, 325, 9, 'DESC', true);
     drawText(340, 325, 9, 'Price', true);
     drawText(455, 325, 9, 'Total Price', true);
     let y = 309;
     for (const item of pageItems) {
-      drawText(45, y, 8, `${item.quantity} ${item.unit}`);
-      drawText(145, y, 8, item.product_name);
+      drawRightText(64, y, 8, item.quantity);
+      drawText(100, y, 8, item.unit);
+      drawText(155, y, 8, item.product_name);
+      drawText(275, y, 8, item.description || '');
       drawText(340, y, 8, money(item.sell_price));
       drawText(455, y, 8, money(item.line_total));
       y -= 13;
@@ -314,6 +331,28 @@ function getOrCreateStore(name, address = null) {
     return existing;
   }
   const result = db.prepare('INSERT INTO stores (name, address) VALUES (?, ?)').run(normalizedName, address?.trim() || null);
+  return db.prepare('SELECT * FROM stores WHERE id = ?').get(result.lastInsertRowid);
+}
+
+function getOrCreateInvoiceStore(name, address = null) {
+  if (!name || typeof name !== 'string') fail('storeName is required');
+  const normalizedName = name.trim();
+  const normalizedAddress = typeof address === 'string' ? address.trim() : '';
+  if (!normalizedName) fail('storeName is required');
+  if (normalizedAddress) {
+    const existing = db.prepare(`
+      SELECT * FROM stores
+       WHERE name = ? COLLATE NOCASE AND TRIM(address) = ? COLLATE NOCASE
+       LIMIT 1
+    `).get(normalizedName, normalizedAddress);
+    if (existing) return existing;
+    const result = db.prepare('INSERT INTO stores (name, address) VALUES (?, ?)').run(normalizedName, normalizedAddress);
+    return db.prepare('SELECT * FROM stores WHERE id = ?').get(result.lastInsertRowid);
+  }
+  const matchingStores = db.prepare('SELECT * FROM stores WHERE name = ? COLLATE NOCASE').all(normalizedName);
+  if (matchingStores.length > 1) fail('Customer address is required to distinguish customers with the same name');
+  if (matchingStores.length === 1) return matchingStores[0];
+  const result = db.prepare('INSERT INTO stores (name, address) VALUES (?, NULL)').run(normalizedName);
   return db.prepare('SELECT * FROM stores WHERE id = ?').get(result.lastInsertRowid);
 }
 
@@ -494,6 +533,7 @@ app.delete('/api/purchases/:id', async (request) => {
 app.post('/api/purchases/:id/payments', async (request, reply) => {
   const purchaseId = requiredPositiveInteger(Number(request.params.id), 'id');
   const body = request.body || {};
+  const paymentDate = body.paymentDate === undefined ? null : requiredPaymentDate(body.paymentDate);
   const payment = db.transaction(() => {
     const purchase = db.prepare('SELECT * FROM purchases WHERE id = ?').get(purchaseId);
     if (!purchase) fail('Purchase not found', 404);
@@ -501,9 +541,9 @@ app.post('/api/purchases/:id/payments', async (request, reply) => {
     if (body.amount > purchase.total_amount - purchase.paid_amount) fail('Payment exceeds purchase balance', 409);
     if (body.method && !paymentMethods.has(body.method)) fail('Invalid payment method');
     const result = db.prepare(`
-      INSERT INTO purchase_payments (purchase_id, amount, method, reference, note)
-      VALUES (?, ?, ?, ?, ?)
-    `).run(purchaseId, body.amount, body.method || 'cash', body.reference || null, body.note || null);
+      INSERT INTO purchase_payments (purchase_id, amount, paid_at, method, reference, note)
+      VALUES (?, ?, COALESCE(?, datetime('now','localtime')), ?, ?, ?)
+    `).run(purchaseId, body.amount, paymentDate, body.method || 'cash', body.reference || null, body.note || null);
     return db.prepare('SELECT * FROM purchase_payments WHERE id = ?').get(result.lastInsertRowid);
   })();
   reply.code(201).send(payment);
@@ -532,7 +572,7 @@ app.get('/api/invoices/:id', async (request) => {
   return {
     ...invoice,
     items: db.prepare(`
-      SELECT c.*, ii.unit
+      SELECT c.*, ii.unit, ii.description
         FROM v_invoice_item_cost c
         JOIN invoice_items ii ON ii.id = c.invoice_item_id
        WHERE c.invoice_id = ?
@@ -547,7 +587,7 @@ app.get('/api/invoices/:id/pdf', async (request, reply) => {
   const invoice = db.prepare('SELECT * FROM v_invoices WHERE id = ?').get(id);
   if (!invoice) fail('Invoice not found', 404);
   const items = db.prepare(`
-    SELECT c.*, ii.unit
+    SELECT c.*, ii.unit, ii.description
       FROM v_invoice_item_cost c
       JOIN invoice_items ii ON ii.id = c.invoice_item_id
      WHERE c.invoice_id = ?
@@ -574,7 +614,7 @@ function createInvoice(body) {
   const invoiceDate = requiredDate(body.invoiceDate, 'invoiceDate');
   const store = body.storeId
     ? getStore(requiredPositiveInteger(Number(body.storeId), 'storeId'))
-    : getOrCreateStore(body.storeName, body.address);
+    : getOrCreateInvoiceStore(body.storeName, body.address);
   if (!Array.isArray(body.items) || body.items.length === 0) fail('items must contain at least one line');
   const sequence = db.prepare("SELECT value FROM settings WHERE key = 'next_do_seq'").get();
   if (!sequence) fail('Invoice sequence setting is missing', 500);
@@ -589,8 +629,8 @@ function createInvoice(body) {
     VALUES (?, ?, ?, ?, ?, ?)
   `).run(doNumber, invoiceDate, store.id, poNumber, body.receiverName || null, body.notes || null);
   const insertItem = db.prepare(`
-    INSERT INTO invoice_items (invoice_id, product_id, product_name, quantity, unit, unit_price)
-    VALUES (?, ?, ?, ?, ?, ?)
+    INSERT INTO invoice_items (invoice_id, product_id, product_name, quantity, unit, description, unit_price)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
   for (const item of body.items) {
     const product = item.productId
@@ -598,7 +638,8 @@ function createInvoice(body) {
       : getProductByName(item.productName, item.unit);
     requiredPositiveInteger(item.quantity, 'item.quantity');
     requiredMoney(item.unitPrice, 'item.unitPrice');
-    insertItem.run(invoiceResult.lastInsertRowid, product.id, product.name, item.quantity, product.unit, item.unitPrice);
+    const description = typeof item.description === 'string' ? item.description.trim() || null : null;
+    insertItem.run(invoiceResult.lastInsertRowid, product.id, product.name, item.quantity, product.unit, description, item.unitPrice);
   }
   db.prepare("UPDATE settings SET value = ?, updated_at = datetime('now','localtime') WHERE key = 'next_do_seq'").run(String(nextSequence + 1));
   return db.prepare('SELECT * FROM v_invoices WHERE id = ?').get(invoiceResult.lastInsertRowid);
@@ -612,6 +653,7 @@ app.post('/api/invoices', async (request, reply) => {
 app.post('/api/invoices/:id/payments', async (request, reply) => {
   const invoiceId = requiredPositiveInteger(Number(request.params.id), 'id');
   const body = request.body || {};
+  const paymentDate = body.paymentDate === undefined ? null : requiredPaymentDate(body.paymentDate);
   const payment = db.transaction(() => {
     const invoice = db.prepare('SELECT * FROM invoices WHERE id = ?').get(invoiceId);
     if (!invoice) fail('Invoice not found', 404);
@@ -620,9 +662,9 @@ app.post('/api/invoices/:id/payments', async (request, reply) => {
     if (body.amount > invoice.total_amount - invoice.paid_amount) fail('Payment exceeds invoice balance', 409);
     if (body.method && !paymentMethods.has(body.method)) fail('Invalid payment method');
     const result = db.prepare(`
-      INSERT INTO invoice_payments (invoice_id, amount, method, reference, note)
-      VALUES (?, ?, ?, ?, ?)
-    `).run(invoiceId, body.amount, body.method || 'cash', body.reference || null, body.note || null);
+      INSERT INTO invoice_payments (invoice_id, amount, paid_at, method, reference, note)
+      VALUES (?, ?, COALESCE(?, datetime('now','localtime')), ?, ?, ?)
+    `).run(invoiceId, body.amount, paymentDate, body.method || 'cash', body.reference || null, body.note || null);
     return db.prepare('SELECT * FROM invoice_payments WHERE id = ?').get(result.lastInsertRowid);
   })();
   reply.code(201).send(payment);

@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Makmur | Payment</title>
-  <link rel="stylesheet" href="/styles.css">
-  <link rel="stylesheet" href="/payment.css">
+  <link rel="stylesheet" href="/styles.css?v=8">
+  <link rel="stylesheet" href="/payment.css?v=5">
 </head>
 <body>
   <div class="app-shell">
@@ -23,10 +23,23 @@
     <main class="main-content payment-page">
       <header class="page-header"><div><p class="eyebrow">PAYABLE CONTROL</p><h1 id="paymentTitle">Payment Page</h1></div><div class="header-status"><span class="status-dot"></span> Local database</div></header>
       <nav class="payment-tabs"><a class="payment-tab active" href="/payment.html">Open</a><a class="payment-tab" href="/payment.html?history=1">History</a></nav>
-      <section class="payment-toolbar"><label class="search-box"><span aria-hidden="true">⌕</span><input id="paymentSearch" type="search" placeholder="Search store or product..."></label><label class="payment-store-filter"><span>Store</span><select id="paymentStore"><option value="">All stores</option></select></label><button class="filter-chip" type="button">Date</button><button class="filter-chip" type="button">Price</button></section>
+      <section class="payment-toolbar"><label class="search-box"><span aria-hidden="true">⌕</span><input id="paymentSearch" type="search" placeholder="Search store or product..."></label><label class="filter-field"><span>From date</span><input id="paymentFromDate" type="date"></label><label class="filter-field"><span>To date</span><input id="paymentToDate" type="date"></label><label class="payment-store-filter"><span>Store</span><select id="paymentStore"><option value="">All stores</option></select></label><button id="printPaymentsButton" class="secondary-button" type="button">Print PDF</button></section>
       <section class="table-card payment-table-card"><div class="table-scroll"><table><thead><tr><th>From</th><th>Date</th><th>Name</th><th>QTY</th><th>Price</th><th>Total Price</th><th>Balance</th><th>Status</th><th aria-label="Actions"></th></tr></thead><tbody id="paymentRows"><tr><td class="empty-state" colspan="9">Loading payments...</td></tr></tbody></table></div></section>
     </main>
   </div>
-  <script src="/app.js?v=10" defer></script>
+  <div id="listPrintRoot" class="list-print-root" aria-hidden="true"></div>
+  <dialog id="paymentDateDialog" class="payment-date-dialog" aria-labelledby="paymentDateTitle">
+    <form id="paymentDateForm" method="dialog">
+      <h2 id="paymentDateTitle">Payment date</h2>
+      <p>Choose the date this payment was made.</p>
+      <label for="paymentDateInput">Date</label>
+      <input id="paymentDateInput" type="date" required>
+      <div class="payment-date-actions">
+        <button id="cancelPaymentDate" class="secondary-button" type="button">Cancel</button>
+        <button class="primary-button" type="submit" value="confirm">Confirm payment</button>
+      </div>
+    </form>
+  </dialog>
+  <script src="/app.js?v=17" defer></script>
 </body>
 </html>

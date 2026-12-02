@@ -1,1 +1,19 @@
-.payment-page { max-width:1180px; }.payment-tabs { display:flex; gap:8px; border-bottom:1px solid #d9dbd8; margin-bottom:22px; }.payment-tab { color:#747873; text-decoration:none; padding:10px 22px; border-bottom:2px solid transparent; }.payment-tab.active { color:#202224; border-color:#202224; font-weight:700; }.payment-toolbar { display:flex; align-items:center; gap:12px; margin-bottom:22px; }.payment-toolbar .search-box { max-width:370px; }.payment-table-card { background:#fff; }.payment-table-card table { min-width:900px; }.payment-table-card th,.payment-table-card td { padding:15px 14px; }.payment-status { display:inline-flex; min-width:74px; justify-content:center; border-radius:12px; padding:5px 10px; font-size:10px; font-weight:700; text-transform:uppercase; }.payment-status.unpaid { color:#996900; background:#fff1c9; }.payment-status.partial { color:#2d6e91; background:#e4f2f8; }.payment-status.paid { color:#fff; background:#159b31; }.pay-button { border:1px solid #0d7d25; border-radius:5px; background:#58e66c; color:#083b12; font-weight:700; padding:6px 14px; }.pay-button:hover { background:#31c64a; }.payment-empty { text-align:center; padding:48px; color:#929590; }@media (max-width:700px) { .payment-toolbar { flex-wrap:wrap; }.payment-toolbar .search-box { flex-basis:100%; max-width:none; }.payment-store-filter,.filter-chip { flex:1; min-width:0; } }
+.payment-page { max-width:1180px; }.payment-tabs { display:flex; gap:8px; border-bottom:1px solid #d9dbd8; margin-bottom:22px; }.payment-tab { color:#747873; text-decoration:none; padding:10px 22px; border-bottom:2px solid transparent; }.payment-tab.active { color:#202224; border-color:#202224; font-weight:700; }.payment-toolbar { display:flex; align-items:center; gap:12px; margin-bottom:22px; }.payment-toolbar .search-box { max-width:370px; }.payment-table-card { background:#fff; }.payment-table-card table { min-width:900px; }.payment-table-card th,.payment-table-card td { padding:15px 14px; }.payment-status { display:inline-flex; min-width:74px; justify-content:center; border-radius:12px; padding:5px 10px; font-size:10px; font-weight:700; text-transform:uppercase; }.payment-status.unpaid { color:#996900; background:#fff1c9; }.payment-status.partial { color:#2d6e91; background:#e4f2f8; }.payment-status.paid { color:#fff; background:#159b31; }.pay-button { border:1px solid #0d7d25; border-radius:5px; background:#58e66c; color:#083b12; font-weight:700; padding:6px 14px; }.pay-button:hover { background:#31c64a; }.payment-empty { text-align:center; padding:48px; color:#929590; }@media (max-width:700px) { .payment-toolbar { flex-wrap:wrap; }.payment-toolbar .search-box { flex-basis:100%; max-width:none; }.payment-store-filter,.payment-toolbar .filter-field { flex:1; min-width:0; } }
+.payment-date-dialog { width:min(420px,calc(100% - 32px)); }
+.payment-date-dialog h2 { margin:0 0 8px; font-size:20px; }
+.payment-date-dialog p { margin:0 0 20px; color:#727771; font-size:12px; }
+.payment-date-dialog label { display:block; margin-bottom:7px; color:#666a65; font-size:11px; font-weight:600; }
+.payment-date-dialog input { width:100%; border:1px solid #d8dad6; border-radius:4px; padding:11px; color:#222; }
+.payment-date-actions { display:flex; justify-content:flex-end; gap:10px; margin-top:22px; }
+.payment-toolbar { display:grid; grid-template-columns:minmax(220px,1fr) 170px 170px minmax(220px,1fr) auto; }
+.payment-toolbar .search-box { width:100%; max-width:none; min-width:0; height:42px; box-sizing:border-box; }
+.payment-toolbar .filter-field { width:170px; min-width:0; height:42px; box-sizing:border-box; }
+.payment-toolbar .payment-store-filter { width:100%; min-width:0; height:42px; box-sizing:border-box; }
+#printPaymentsButton { width:114px; height:42px; min-height:42px; white-space:nowrap; }
+@media (max-width:1300px) {
+	.payment-toolbar { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+	.payment-toolbar .search-box { grid-column:1 / -1; }
+	.payment-toolbar .filter-field,
+	.payment-toolbar .payment-store-filter,
+	#printPaymentsButton { width:100%; }
+}
