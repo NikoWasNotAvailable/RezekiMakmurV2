@@ -16,6 +16,7 @@
         <a class="nav-item" href="/payment.html"><span class="nav-icon">▤</span> Payment</a>
         <a class="nav-item" href="/transaction.html"><span class="nav-icon">≡</span> Transaction</a>
         <a class="nav-item" href="/income.html"><span class="nav-icon">$</span> Income</a>
+        <a class="nav-item" href="/outcome.html"><span class="nav-icon">−</span> Outcome</a>
       </nav>
       <div class="sidebar-footer">LOCAL INVENTORY<br><span>v1.0</span></div>
     </aside>
@@ -35,6 +36,6 @@
   </div>
   <div id="productPrintRoot" class="product-print-root" aria-hidden="true"></div>
   <dialog id="addItemDialog"><form id="addItemForm" method="dialog"><div class="dialog-heading"><div><p id="dialogEyebrow" class="eyebrow">NEW STOCK LOT</p><h2 id="dialogTitle">Add Item</h2></div><button id="closeDialog" class="icon-button" type="button" aria-label="Close">×</button></div><div class="form-grid"><label>Store<input id="itemStore" type="text" placeholder="TOKO 1" required></label><label>Product name<input id="itemProduct" type="text" placeholder="Plastik 1" required></label><label>Purchase date<input id="itemDate" type="date" required></label><label>Unit<input id="itemUnit" type="text" value="PCK" placeholder="PCK" required><small id="itemUnitHint" class="field-hint" hidden>Unit tidak bisa diubah pada produk yang sudah memiliki riwayat pembelian atau penjualan.</small></label><label>Quantity<input id="itemQuantity" type="number" min="1" step="1" required></label><label>Unit price<input id="itemPrice" type="number" min="0" step="1" required></label><label class="full-width">Note<input id="itemNote" type="text" maxlength="200" placeholder="Optional note"></label></div><p id="formError" class="form-error" role="alert"></p><div class="dialog-actions"><button id="cancelDialog" class="secondary-button" type="button">Cancel</button><button id="saveItemButton" class="primary-button" type="submit">Save item</button></div></form></dialog>
-  <script src="/app.js?v=7" defer></script>
+  <script src="/app.js?v=23" defer></script>
 </body>
 </html>

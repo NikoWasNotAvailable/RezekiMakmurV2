@@ -739,8 +739,9 @@ loadPayments().catch((error) => {
 });
 
 const incomeState = { board: null, expenses: [], categories: [] };
+const outcomeState = { expenses: [], categories: [] };
 const incomeMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-const incomeColors = { piutang: '#2f9b6a', collected: '#f5c542', hutang: '#b34f45', hutang_paid: '#e0a58f', others: '#6f7c93' };
+const incomeColors = { sales: '#2f9b6a', cogs: '#e0a58f', expenses: '#6f7c93' };
 const compactMoney = (value) => new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 }).format(value || 0);
 const monthTitle = (period) => `${incomeMonths[Number(period.slice(5, 7)) - 1]} ${period.slice(0, 4)}`;
 
@@ -787,15 +788,20 @@ function renderBarChart(container, points, { signed = false, labelEvery = 1, emp
   container.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(empty)}">${grid}${bars}</svg>`;
 }
 
-const emptyRow = () => ({ piutang: 0, collected: 0, income: 0, hutang: 0, hutang_paid: 0, others: 0, outcome: 0, profit: 0 });
+const emptyRow = () => ({ sales: 0, cogs: 0, operating_expenses: 0 });
 const sumRows = (rows) => rows.reduce((total, row) => ({
-  piutang: total.piutang + row.piutang, collected: total.collected + row.collected,
-  hutang: total.hutang + row.hutang, hutang_paid: total.hutang_paid + row.hutang_paid, others: total.others + row.others,
+  sales: total.sales + row.sales,
+  cogs: total.cogs + row.cogs,
+  operating_expenses: total.operating_expenses + row.operating_expenses,
 }), emptyRow());
-const rowWithTotals = (row) => ({ ...row, income: row.piutang + row.collected, outcome: row.hutang + row.hutang_paid + row.others, profit: row.piutang + row.collected - row.hutang - row.hutang_paid - row.others });
-const profitPoints = (items) => items.map((item) => ({
-  label: item.label, title: item.period, value: item.row.profit,
-  segments: [{ label: 'Profit', value: item.row.profit, color: item.row.profit < 0 ? '#b34f45' : '#2f9b6a' }],
+const rowWithTotals = (row) => ({
+  ...row,
+  gross_profit: row.sales - row.cogs,
+  net_profit: row.sales - row.cogs - row.operating_expenses,
+});
+const profitPoints = (items, metric, label) => items.map((item) => ({
+  label: item.label, title: item.period, value: item.row[metric],
+  segments: [{ label, value: item.row[metric], color: item.row[metric] < 0 ? '#b34f45' : '#2f9b6a' }],
 }));
 
 function renderIncomePage() {
@@ -811,30 +817,33 @@ function renderIncomePage() {
     const period = `${year}-${month}-${String(index + 1).padStart(2, '0')}`;
     return { period, label: String(index + 1), row: byPeriod(daily, period) };
   });
-  const monthTotal = sumRows(dayRows.map((day) => day.row));
-  monthTotal.income = monthTotal.piutang + monthTotal.collected;
-  monthTotal.outcome = monthTotal.hutang + monthTotal.hutang_paid + monthTotal.others;
-  monthTotal.profit = monthTotal.income - monthTotal.outcome;
+  const monthTotal = rowWithTotals(sumRows(dayRows.map((day) => day.row)));
 
-  $('#incomeKpi').textContent = rupiah(monthTotal.income);
-  $('#outcomeKpi').textContent = rupiah(monthTotal.outcome);
+  $('#incomeKpi').textContent = rupiah(monthTotal.sales);
+  $('#cogsKpi').textContent = rupiah(monthTotal.cogs);
+  $('#grossProfitKpi').textContent = rupiah(monthTotal.gross_profit);
+  $('#outcomeKpi').textContent = rupiah(monthTotal.operating_expenses);
   const profitKpi = $('#netKpi');
-  profitKpi.textContent = rupiah(monthTotal.profit);
-  profitKpi.className = monthTotal.profit < 0 ? 'negative' : 'positive';
-  $('#monthProfitCaption').textContent = `${monthTitle(`${year}-${month}`)} - ${rupiah(monthTotal.profit)}`;
-  $('#yearProfitCaption').textContent = `${year} - ${rupiah(yearRows.reduce((sum, item) => sum + item.row.profit, 0))}`;
+  profitKpi.textContent = rupiah(monthTotal.net_profit);
+  profitKpi.className = monthTotal.net_profit < 0 ? 'negative' : 'positive';
+  $('#grossProfitKpi').className = monthTotal.gross_profit < 0 ? 'negative' : 'positive';
+  $('#monthProfitCaption').textContent = `${monthTitle(`${year}-${month}`)} - ${rupiah(monthTotal.gross_profit)}`;
+  $('#yearProfitCaption').textContent = `${year} - ${rupiah(yearRows.reduce((sum, item) => sum + item.row.net_profit, 0))}`;
 
-  renderBarChart($('#monthProfitChart'), profitPoints(dayRows), { signed: true, labelEvery: 5, empty: 'No profit recorded in this month yet.' });
-  renderBarChart($('#yearProfitChart'), profitPoints(yearRows), { signed: true, empty: 'No profit recorded in this year yet.' });
+  renderBarChart($('#monthProfitChart'), profitPoints(dayRows, 'gross_profit', 'Gross profit'), { signed: true, labelEvery: 5, empty: 'No gross profit recorded in this month yet.' });
+  renderBarChart($('#yearProfitChart'), profitPoints(yearRows, 'net_profit', 'Net profit'), { signed: true, empty: 'No net profit recorded in this year yet.' });
   renderBarChart($('#incomeChart'), yearRows.map((item) => ({
-    label: item.label, title: item.period, value: item.row.income,
-    segments: [{ label: 'Piutang', value: item.row.piutang, color: incomeColors.piutang }, { label: 'Clean profit', value: item.row.collected, color: incomeColors.collected }],
-  })), { labelEvery: 1, empty: 'No income recorded in this year yet.' });
+    label: item.label, title: item.period, value: item.row.sales,
+    segments: [{ label: 'Sales', value: item.row.sales, color: incomeColors.sales }],
+  })), { labelEvery: 1, empty: 'No sales recorded in this year yet.' });
+  renderBarChart($('#cogsChart'), yearRows.map((item) => ({
+    label: item.label, title: item.period, value: item.row.cogs,
+    segments: [{ label: 'Cost of goods sold', value: item.row.cogs, color: incomeColors.cogs }],
+  })), { labelEvery: 1, empty: 'No inventory cost used this year yet.' });
   renderBarChart($('#outcomeChart'), yearRows.map((item) => ({
-    label: item.label, title: item.period, value: item.row.outcome,
-    segments: [{ label: 'Hutang', value: item.row.hutang, color: incomeColors.hutang }, { label: 'Hutang dibayar', value: item.row.hutang_paid, color: incomeColors.hutang_paid }, { label: 'Others', value: item.row.others, color: incomeColors.others }],
-  })), { labelEvery: 1, empty: 'No outcome recorded in this year yet.' });
-  renderBarChart($('#profitChart'), profitPoints(yearRows), { signed: true, labelEvery: 1, empty: 'No profit recorded in this year yet.' });
+    label: item.label, title: item.period, value: item.row.operating_expenses,
+    segments: [{ label: 'Operating expenses', value: item.row.operating_expenses, color: incomeColors.expenses }],
+  })), { labelEvery: 1, empty: 'No operational expenses recorded in this year yet.' });
   renderOthers(year, month);
 }
 
@@ -864,7 +873,9 @@ async function loadIncomePage() {
 }
 
 const reloadIncomePage = async () => {
-  incomeState.board = await api(`/api/reports/profit-board?year=$('#incomeYear').value}&month=$('#incomeMonth').value}`);
+  const year = $('#incomeYear').value;
+  const month = $('#incomeMonth').value;
+  incomeState.board = await api(`/api/reports/profit-board?year=${year}&month=${month}`);
   incomeState.expenses = await api('/api/expenses');
   renderIncomePage();
 };
@@ -906,3 +917,132 @@ $('#othersList')?.addEventListener('click', async (event) => {
 });
 
 loadIncomePage().catch((error) => { if ($('#incomeChart')) $('#incomeChart').innerHTML = `<p class="chart-empty">${escapeHtml(error.message)}</p>`; });
+
+function getVisibleOutcomeExpenses() {
+  const search = $('#outcomeSearch').value.trim().toLowerCase();
+  const fromDate = $('#outcomeFromDate').value;
+  const toDate = $('#outcomeToDate').value;
+  const categoryId = $('#outcomeCategoryFilter').value;
+  return outcomeState.expenses.filter((expense) => {
+    const textMatch = !search || `${expense.category_name} ${expense.description} ${expense.note || ''}`.toLowerCase().includes(search);
+    const dateMatch = (!fromDate || expense.expense_date >= fromDate) && (!toDate || expense.expense_date <= toDate);
+    return textMatch && dateMatch && (!categoryId || String(expense.category_id) === categoryId);
+  });
+}
+
+function renderOutcomePage() {
+  if (!$('#outcomeRows')) return;
+  const categories = [...outcomeState.categories].sort((a, b) => a.name.localeCompare(b.name));
+  const selectedCategory = $('#outcomeCategoryFilter').value;
+  $('#outcomeCategoryFilter').innerHTML = '<option value="">All categories</option>' + categories
+    .map((category) => `<option value="${category.id}">${escapeHtml(category.name)}</option>`).join('');
+  $('#outcomeCategoryFilter').value = selectedCategory;
+  $('#outcomeCategoryOptions').innerHTML = categories
+    .map((category) => `<option value="${escapeHtml(category.name)}"></option>`).join('');
+  const expenses = getVisibleOutcomeExpenses();
+  $('#outcomeCount').textContent = expenses.length.toLocaleString('id-ID');
+  $('#outcomeTotal').textContent = rupiah(expenses.reduce((total, expense) => total + Number(expense.amount), 0));
+  $('#outcomeRows').innerHTML = expenses.length ? expenses.map((expense) => `
+    <tr>
+      <td>${formatDate(expense.expense_date)}</td>
+      <td>${escapeHtml(expense.category_name)}</td>
+      <td class="outcome-description">${escapeHtml(expense.description)}</td>
+      <td class="outcome-note">${escapeHtml(expense.note || '-')}</td>
+      <td class="outcome-amount">${rupiah(expense.amount)}</td>
+      <td><button class="action-button delete-outcome" type="button" data-id="${expense.id}" title="Delete cost" aria-label="Delete operational cost">&times;</button></td>
+    </tr>`).join('') : '<tr><td class="empty-state" colspan="6">No operational costs match the selected filters.</td></tr>';
+}
+
+function printOutcomeSummary() {
+  const expenses = getVisibleOutcomeExpenses();
+  const groupedExpenses = new Map();
+  expenses.forEach((expense) => {
+    const name = String(expense.description || '').trim().replace(/\s+/g, ' ');
+    const key = name.toLocaleLowerCase();
+    const grouped = groupedExpenses.get(key) || { name, categories: new Set(), count: 0, amount: 0 };
+    grouped.categories.add(expense.category_name);
+    grouped.count += 1;
+    grouped.amount += Number(expense.amount) || 0;
+    groupedExpenses.set(key, grouped);
+  });
+  const rows = [...groupedExpenses.values()]
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((expense) => [[...expense.categories].join(', '), expense.name, expense.count.toLocaleString('id-ID'), rupiah(expense.amount)]);
+  const dateFrom = $('#outcomeFromDate').value;
+  const dateTo = $('#outcomeToDate').value;
+  const dateRange = dateFrom || dateTo
+    ? `${dateFrom ? formatDate(dateFrom) : 'Any date'} - ${dateTo ? formatDate(dateTo) : 'Any date'}`
+    : 'All dates';
+  const category = $('#outcomeCategoryFilter').selectedOptions[0]?.textContent || 'All categories';
+  const search = $('#outcomeSearch').value.trim();
+  const filters = [`Date: ${dateRange}`, `Category: ${category}`, ...(search ? [`Search: ${search}`] : [])].join(' | ');
+  const totalEntries = expenses.length;
+  const totalAmount = expenses.reduce((sum, expense) => sum + Number(expense.amount || 0), 0);
+  printListTable({
+    title: 'Operational Cost Summary',
+    filters,
+    headers: ['Category', 'Expense name', 'Entries', 'Total amount'],
+    rows,
+    widths: [6, 18, 38, 12, 26],
+    rightAligned: [0, 3, 4],
+    totalLabelSpan: 3,
+    totalValues: [totalEntries.toLocaleString('id-ID'), rupiah(totalAmount)],
+  });
+}
+
+async function loadOutcomePage() {
+  if (!$('#outcomeRows')) return;
+  [outcomeState.expenses, outcomeState.categories] = await Promise.all([
+    api('/api/expenses'),
+    api('/api/expense-categories'),
+  ]);
+  renderOutcomePage();
+}
+
+$('#outcomeSearch')?.addEventListener('input', renderOutcomePage);
+$('#outcomeFromDate')?.addEventListener('change', renderOutcomePage);
+$('#outcomeToDate')?.addEventListener('change', renderOutcomePage);
+$('#outcomeCategoryFilter')?.addEventListener('change', renderOutcomePage);
+$('#printOutcomeButton')?.addEventListener('click', printOutcomeSummary);
+$('#addOutcomeButton')?.addEventListener('click', () => {
+  $('#outcomeForm').reset();
+  $('#outcomeDate').value = today();
+  $('#outcomeCategory').value = outcomeState.categories[0]?.name || 'Others';
+  $('#outcomeError').textContent = '';
+  $('#outcomeDialog').showModal();
+});
+$('#closeOutcomeDialog')?.addEventListener('click', () => $('#outcomeDialog').close());
+$('#cancelOutcomeDialog')?.addEventListener('click', () => $('#outcomeDialog').close());
+$('#outcomeForm')?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  $('#outcomeError').textContent = '';
+  try {
+    await api('/api/expenses', {
+      method: 'POST',
+      body: JSON.stringify({
+        expenseDate: $('#outcomeDate').value,
+        categoryName: $('#outcomeCategory').value.trim(),
+        description: $('#outcomeDescription').value.trim(),
+        amount: parseMoneyInput($('#outcomeAmount').value),
+        note: $('#outcomeNote').value.trim() || null,
+      }),
+    });
+    $('#outcomeDialog').close();
+    await loadOutcomePage();
+  } catch (error) {
+    $('#outcomeError').textContent = error.message;
+  }
+});
+$('#outcomeRows')?.addEventListener('click', async (event) => {
+  const button = event.target.closest('.delete-outcome');
+  if (!button || !window.confirm('Delete this operational cost?')) return;
+  try {
+    await api(`/api/expenses/${button.dataset.id}`, { method: 'DELETE' });
+    await loadOutcomePage();
+  } catch (error) {
+    window.alert(error.message);
+  }
+});
+loadOutcomePage().catch((error) => {
+  if ($('#outcomeRows')) $('#outcomeRows').innerHTML = `<tr><td class="outcome-error-row" colspan="6">${escapeHtml(error.message)}</td></tr>`;
+});

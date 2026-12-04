@@ -3,10 +3,10 @@
 .income-select { height:44px; min-width:118px; background:#fbfcfa; border:1px solid #d9dad7; border-radius:5px; display:flex; flex-direction:column; justify-content:center; padding:4px 12px; }
 .income-select span { font-size:9px; color:#929590; letter-spacing:.08em; text-transform:uppercase; }
 .income-select select { border:0; outline:0; background:transparent; color:#3b3e3b; font-size:12px; width:100%; }
-.income-kpis { display:flex; gap:28px; margin-left:auto; padding-left:22px; border-left:1px solid var(--line); }
-.income-kpis div { display:flex; flex-direction:column; gap:4px; min-width:92px; }
+.income-kpis { display:flex; gap:16px; margin-left:auto; padding-left:18px; border-left:1px solid var(--line); }
+.income-kpis div { display:flex; flex-direction:column; gap:4px; min-width:112px; }
 .income-kpis span { color:#8a8d89; font-size:10px; letter-spacing:.08em; text-transform:uppercase; }
-.income-kpis strong { font-family:'Space Grotesk'; font-size:19px; }
+.income-kpis strong { font-family:'Space Grotesk'; font-size:17px; white-space:nowrap; }
 .income-kpis strong.positive { color:var(--green); }
 .income-kpis strong.negative { color:var(--danger); }
 .income-note { margin:0 2px 22px; color:#8a8d89; font-size:11px; line-height:1.5; }
@@ -49,7 +49,7 @@
 @media (max-width:1180px) { .income-grid-bottom { grid-template-columns:1fr 1fr; } }
 @media (max-width:900px) {
   .income-grid-top,.income-grid-bottom { grid-template-columns:1fr; }
-  .income-kpis { margin-left:0; padding-left:0; border-left:0; gap:20px; flex-wrap:wrap; width:100%; }
+  .income-kpis { margin-left:0; padding-left:0; border-left:0; gap:18px; flex-wrap:wrap; width:100%; }
 }
 @media (max-width:560px) {
   .income-toolbar { align-items:stretch; }

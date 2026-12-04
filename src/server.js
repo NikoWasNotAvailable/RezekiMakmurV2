@@ -49,6 +49,14 @@ app.get('/income.css', async (_request, reply) => {
   reply.type('text/css').send(fs.readFileSync(path.join(publicDir, 'income.css')));
 });
 
+app.get('/outcome.html', async (_request, reply) => {
+  reply.type('text/html').send(fs.readFileSync(path.join(publicDir, 'outcome.html')));
+});
+
+app.get('/outcome.css', async (_request, reply) => {
+  reply.type('text/css').send(fs.readFileSync(path.join(publicDir, 'outcome.css')));
+});
+
 app.get('/styles.css', async (_request, reply) => {
   reply.type('text/css').send(fs.readFileSync(path.join(publicDir, 'styles.css')));
 });
@@ -61,40 +69,32 @@ const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 const paymentMethods = new Set(['cash', 'transfer', 'other']);
 const periodPattern = /^\d{4}-\d{2}(-\d{2})?$/;
 
-function profitBoardRows(bucket) {
+function incomeBoardRows(bucket) {
   return db.prepare(`
     WITH buckets AS (
-      SELECT ${bucket('invoice_date')} AS period,
-             SUM(total_amount - paid_amount) AS piutang, 0 AS collected,
-             0 AS hutang, 0 AS hutang_paid, 0 AS others
-        FROM invoices
-       WHERE is_void = 0 AND total_amount > paid_amount
+      SELECT ${bucket('i.invoice_date')} AS period,
+             SUM(i.total_amount) AS sales,
+             SUM(COALESCE(c.cogs, 0)) AS cogs,
+             0 AS operating_expenses
+        FROM invoices i
+        LEFT JOIN (
+          SELECT invoice_id, SUM(cogs) AS cogs
+            FROM v_invoice_item_cost
+           GROUP BY invoice_id
+        ) c ON c.invoice_id = i.id
+       WHERE i.is_void = 0
        GROUP BY period
       UNION ALL
-      SELECT ${bucket('paid_at')}, 0, SUM(profit), 0, 0, 0
-        FROM v_income_events GROUP BY 1
-      UNION ALL
-      SELECT ${bucket('purchase_date')}, 0, 0, SUM(total_amount - paid_amount), 0, 0
-        FROM purchases WHERE total_amount > paid_amount GROUP BY 1
-      UNION ALL
-      SELECT ${bucket('paid_at')}, 0, 0, 0, SUM(amount), 0
-        FROM purchase_payments GROUP BY 1
-      UNION ALL
-      SELECT ${bucket('expense_date')}, 0, 0, 0, 0, SUM(amount)
+      SELECT ${bucket('expense_date')}, 0, 0, SUM(amount)
         FROM expenses GROUP BY 1
     )
     SELECT period,
-           COALESCE(SUM(piutang), 0)     AS piutang,
-           COALESCE(SUM(collected), 0)   AS collected,
-           COALESCE(SUM(piutang), 0) + COALESCE(SUM(collected), 0) AS income,
-           COALESCE(SUM(hutang), 0)      AS hutang,
-           COALESCE(SUM(hutang_paid), 0) AS hutang_paid,
-           COALESCE(SUM(others), 0)      AS others,
-           COALESCE(SUM(hutang), 0) + COALESCE(SUM(hutang_paid), 0)
-             + COALESCE(SUM(others), 0)  AS outcome,
-           COALESCE(SUM(piutang), 0) + COALESCE(SUM(collected), 0)
-             - COALESCE(SUM(hutang), 0) - COALESCE(SUM(hutang_paid), 0)
-             - COALESCE(SUM(others), 0)  AS profit
+           COALESCE(SUM(sales), 0) AS sales,
+           COALESCE(SUM(cogs), 0) AS cogs,
+           COALESCE(SUM(sales), 0) - COALESCE(SUM(cogs), 0) AS gross_profit,
+           COALESCE(SUM(operating_expenses), 0) AS operating_expenses,
+           COALESCE(SUM(sales), 0) - COALESCE(SUM(cogs), 0)
+             - COALESCE(SUM(operating_expenses), 0) AS net_profit
       FROM buckets
      GROUP BY period
      ORDER BY period
@@ -105,12 +105,12 @@ app.get('/api/reports/profit-board', async (request) => {
   const now = new Date();
   const year = /^\d{4}$/.test(String(request.query.year || '')) ? String(request.query.year) : String(now.getFullYear());
   const month = /^\d{2}$/.test(String(request.query.month || '')) ? String(request.query.month) : String(now.getMonth() + 1).padStart(2, '0');
-  const rows = profitBoardRows((column) => `strftime('%Y-%m', ${column})`);
+  const rows = incomeBoardRows((column) => `strftime('%Y-%m', ${column})`);
   return {
     year,
     month,
     monthly: rows.filter((row) => row.period.startsWith(`${year}-`)),
-    daily: profitBoardRows((column) => `date(${column})`).filter((row) => row.period.startsWith(`${year}-${month}`)),
+    daily: incomeBoardRows((column) => `date(${column})`).filter((row) => row.period.startsWith(`${year}-${month}`)),
   };
 });
 
@@ -702,18 +702,31 @@ app.post('/api/expenses', async (request, reply) => {
   requiredDate(body.expenseDate, 'expenseDate');
   if (!body.description || typeof body.description !== 'string') fail('description is required');
   requiredPositiveInteger(body.amount, 'amount');
-  const categoryId = body.categoryId == null ? 1 : requiredPositiveInteger(Number(body.categoryId), 'categoryId');
-  const category = db.prepare('SELECT id FROM expense_categories WHERE id = ? AND is_active = 1').get(categoryId);
-  if (!category) fail('Active expense category not found', 404);
-  const result = db.prepare(`
-    INSERT INTO expenses (expense_date, category_id, description, amount, note)
-    VALUES (?, ?, ?, ?, ?)
-  `).run(body.expenseDate, categoryId, body.description.trim(), body.amount, body.note || null);
-  reply.code(201).send(db.prepare(`
-    SELECT e.*, c.name AS category_name
-      FROM expenses e JOIN expense_categories c ON c.id = e.category_id
-     WHERE e.id = ?
-  `).get(result.lastInsertRowid));
+  if (body.categoryName !== undefined && (typeof body.categoryName !== 'string' || !body.categoryName.trim())) fail('categoryName is required');
+  const expense = db.transaction(() => {
+    let categoryId;
+    if (body.categoryName !== undefined) {
+      const categoryName = body.categoryName.trim();
+      db.prepare('INSERT OR IGNORE INTO expense_categories (name) VALUES (?)').run(categoryName);
+      const category = db.prepare('SELECT id FROM expense_categories WHERE name = ? COLLATE NOCASE AND is_active = 1').get(categoryName);
+      if (!category) fail('Active expense category not found', 404);
+      categoryId = category.id;
+    } else {
+      categoryId = body.categoryId == null ? 1 : requiredPositiveInteger(Number(body.categoryId), 'categoryId');
+    }
+    const category = db.prepare('SELECT id FROM expense_categories WHERE id = ? AND is_active = 1').get(categoryId);
+    if (!category) fail('Active expense category not found', 404);
+    const result = db.prepare(`
+      INSERT INTO expenses (expense_date, category_id, description, amount, note)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(body.expenseDate, categoryId, body.description.trim(), body.amount, body.note || null);
+    return db.prepare(`
+      SELECT e.*, c.name AS category_name
+        FROM expenses e JOIN expense_categories c ON c.id = e.category_id
+       WHERE e.id = ?
+    `).get(result.lastInsertRowid);
+  })();
+  reply.code(201).send(expense);
 });
 
 const reportViews = {

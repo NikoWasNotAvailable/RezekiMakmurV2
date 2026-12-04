@@ -545,11 +545,12 @@ SELECT store_id, store_name, COUNT(*) AS open_invoices,
   FROM v_invoices WHERE status IN ('unpaid','partial')
  GROUP BY store_id, store_name;
 
--- ---- INCOME page: income = profit that has been COLLECTED -------------
+-- ---- Cash-collected profit reporting (not the Income dashboard) -------
 -- Each payment realises its share of the invoice profit:
 --   profit * (paid so far) / total     (cumulative rounding, so a fully
 -- paid invoice always realises exactly its whole profit).
--- Profit of unpaid invoices is NOT here; see v_invoices.profit_pending.
+-- These views track collections; the Income dashboard instead recognizes
+-- sales and FIFO COGS on invoice_date, then subtracts operational expenses.
 CREATE VIEW v_income_events AS
 SELECT payment_id, invoice_id, paid_at, amount,
        realized_cum - COALESCE(LAG(realized_cum) OVER (
@@ -584,7 +585,7 @@ SELECT strftime('%Y-%m', e.expense_date) AS month, c.name AS category, SUM(e.amo
   FROM expenses e JOIN expense_categories c ON c.id = e.category_id
  GROUP BY strftime('%Y-%m', e.expense_date), c.name;
 
--- ---- Income vs outcome per month (net = income - outcome) -------------
+-- ---- Legacy collected-profit vs outcome report ------------------------
 CREATE VIEW v_net_monthly AS
 SELECT month, SUM(income) AS income, SUM(outcome) AS outcome, SUM(income) - SUM(outcome) AS net
   FROM (SELECT strftime('%Y-%m', paid_at) AS month, profit AS income, 0 AS outcome FROM v_income_events
@@ -632,7 +633,7 @@ SELECT month, SUM(money_in) AS money_in, SUM(money_out) AS money_out,
 --   Laba still in piutang   SELECT SUM(profit_pending) FROM v_invoices WHERE status IN ('unpaid','partial');
 --                           (per toko: v_receivable_by_store.profit_piutang)
 --
---   INCOME page             SELECT * FROM v_income_daily / v_income_monthly;   -- collected profit
+--   INCOME page             /api/reports/profit-board                     -- sales, FIFO COGS, expenses
 --   Outcome chart           SELECT * FROM v_outcome_monthly;                   -- by category ('Others', ...)
 --   Income vs outcome       SELECT * FROM v_net_monthly;
 --   Add operational cost    INSERT INTO expenses (expense_date, description, amount)

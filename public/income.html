@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Makmur | Income</title>
   <link rel="stylesheet" href="/styles.css">
-  <link rel="stylesheet" href="/income.css?v=3">
+  <link rel="stylesheet" href="/income.css?v=4">
 </head>
 <body>
   <div class="app-shell">
@@ -17,12 +17,13 @@
         <a class="nav-item" href="/payment.html"><span class="nav-icon">▤</span> Payment</a>
         <a class="nav-item" href="/transaction.html"><span class="nav-icon">≡</span> Transaction</a>
         <a class="nav-item active" href="/income.html"><span class="nav-icon">$</span> Income</a>
+        <a class="nav-item" href="/outcome.html"><span class="nav-icon">−</span> Outcome</a>
       </nav>
       <div class="sidebar-footer">LOCAL INVENTORY<br><span>v1.0</span></div>
     </aside>
     <main class="main-content income-page">
       <header class="page-header">
-        <div><p class="eyebrow">INCOME &amp; OUTCOME</p><h1>Income Page</h1></div>
+        <div><p class="eyebrow">SALES &amp; PROFIT</p><h1>Income Page</h1></div>
         <div class="header-status"><span class="status-dot"></span> Local database</div>
       </header>
 
@@ -30,25 +31,27 @@
         <label class="income-select"><span>Year</span><select id="incomeYear"></select></label>
         <label class="income-select"><span>Month</span><select id="incomeMonth"></select></label>
         <div class="income-kpis">
-          <div><span>Income</span><strong id="incomeKpi">Rp 0</strong></div>
-          <div><span>Outcome</span><strong id="outcomeKpi">Rp 0</strong></div>
-          <div><span>Profit</span><strong id="netKpi">Rp 0</strong></div>
+          <div><span>Penjualan</span><strong id="incomeKpi">Rp 0</strong></div>
+          <div><span>Modal Terpakai (HPP)</span><strong id="cogsKpi">Rp 0</strong></div>
+          <div><span>Laba Kotor</span><strong id="grossProfitKpi">Rp 0</strong></div>
+          <div><span>Biaya Operasional</span><strong id="outcomeKpi">Rp 0</strong></div>
+          <div><span>Laba Bersih</span><strong id="netKpi">Rp 0</strong></div>
         </div>
       </section>
-      <p class="income-note">Income = piutang + clean profit (piutang yang sudah dibayar). Outcome = hutang + hutang yang sudah dibayar + Others.</p>
+      <p class="income-note">Pembelian produk dicatat sebagai modal stok. Modal terpakai (HPP) dihitung dari FIFO barang yang terjual. Laba kotor = penjualan - HPP; laba bersih = laba kotor - biaya operasional. Penjualan dicatat pada tanggal invoice.</p>
 
       <section class="income-grid-top">
         <article class="chart-card">
           <div class="card-heading">
-            <div><h2>Profit Bulan Ini</h2><p id="monthProfitCaption">—</p></div>
-            <span class="legend income-legend">Profit</span>
+            <div><h2>Laba Kotor Harian</h2><p id="monthProfitCaption">—</p></div>
+            <span class="legend income-legend">Penjualan - HPP</span>
           </div>
           <div id="monthProfitChart" class="chart"></div>
         </article>
         <article class="chart-card">
           <div class="card-heading">
-            <div><h2>Profit Tahun Ini</h2><p id="yearProfitCaption">—</p></div>
-            <span class="legend income-legend">Profit</span>
+            <div><h2>Laba Bersih Bulanan</h2><p id="yearProfitCaption">—</p></div>
+            <span class="legend income-legend">Laba bersih</span>
           </div>
           <div id="yearProfitChart" class="chart"></div>
         </article>
@@ -57,32 +60,23 @@
       <section class="income-grid-bottom">
         <article class="chart-card">
           <div class="card-heading">
-            <div><h2>Income</h2><p>Piutang + clean profit per month</p></div>
-          </div>
-          <div class="chart-legend">
-            <span><i class="swatch piutang"></i>Piutang</span>
-            <span><i class="swatch collected"></i>Clean profit</span>
+            <div><h2>Penjualan</h2><p>Total nilai invoice per bulan</p></div>
           </div>
           <div id="incomeChart" class="chart"></div>
         </article>
         <article class="chart-card">
           <div class="card-heading">
-            <div><h2>Outcome</h2><p>Hutang, hutang dibayar, dan Others</p></div>
-            <button id="addOthersButton" class="chart-action" type="button" title="Tambah biaya operasional">+ Others</button>
+            <div><h2>Modal Terpakai (HPP)</h2><p>Biaya FIFO barang yang terjual per bulan</p></div>
           </div>
-          <div class="chart-legend">
-            <span><i class="swatch hutang"></i>Hutang</span>
-            <span><i class="swatch hutang-paid"></i>Hutang dibayar</span>
-            <span><i class="swatch others"></i>Others</span>
-          </div>
-          <div id="outcomeChart" class="chart"></div>
-          <ul id="othersList" class="others-list"></ul>
+          <div id="cogsChart" class="chart"></div>
         </article>
         <article class="chart-card">
           <div class="card-heading">
-            <div><h2>Profit</h2><p>Income - outcome per bulan</p></div>
+            <div><h2>Biaya Operasional</h2><p>Total biaya operasional per bulan</p></div>
+            <button id="addOthersButton" class="chart-action" type="button" title="Tambah biaya operasional">+ Tambah</button>
           </div>
-          <div id="profitChart" class="chart"></div>
+          <div id="outcomeChart" class="chart"></div>
+          <ul id="othersList" class="others-list"></ul>
         </article>
       </section>
     </main>
@@ -91,7 +85,7 @@
   <dialog id="othersDialog">
     <form id="othersForm">
       <div class="dialog-heading">
-        <div><p class="eyebrow">OPERATIONAL COST</p><h2>Add Others</h2></div>
+        <div><p class="eyebrow">OPERATIONAL COST</p><h2>Add Operational Expense</h2></div>
         <button id="closeOthersDialog" class="icon-button" type="button" aria-label="Close">&times;</button>
       </div>
       <div class="form-grid">
@@ -111,6 +105,6 @@
     </form>
   </dialog>
 
-  <script src="/app.js?v=13" defer></script>
+  <script src="/app.js?v=23" defer></script>
 </body>
 </html>

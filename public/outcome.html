@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Makmur | Outcome</title>
+  <link rel="stylesheet" href="/styles.css?v=2">
+  <link rel="stylesheet" href="/outcome.css?v=2">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand-mark" aria-label="Makmur"><div class="brand-icon">M</div><strong>MAKMUR</strong></div>
+      <nav class="nav-list" aria-label="Main navigation">
+        <a class="nav-item" href="/"><span class="nav-icon">▣</span> Product</a>
+        <a class="nav-item" href="/invoice.html"><span class="nav-icon">✎</span> Invoice</a>
+        <a class="nav-item" href="/payment.html"><span class="nav-icon">▤</span> Payment</a>
+        <a class="nav-item" href="/transaction.html"><span class="nav-icon">≡</span> Transaction</a>
+        <a class="nav-item" href="/income.html"><span class="nav-icon">$</span> Income</a>
+        <a class="nav-item active" href="/outcome.html"><span class="nav-icon">−</span> Outcome</a>
+      </nav>
+      <div class="sidebar-footer">LOCAL INVENTORY<br><span>v1.0</span></div>
+    </aside>
+    <main class="main-content outcome-page">
+      <header class="page-header">
+        <div><p class="eyebrow">OPERATIONAL COST CONTROL</p><h1>Outcome Page</h1></div>
+        <div class="header-status"><span class="status-dot"></span> Local database</div>
+      </header>
+      <section class="outcome-toolbar" aria-label="Operational cost filters">
+        <label class="search-box"><span aria-hidden="true">⌕</span><input id="outcomeSearch" type="search" placeholder="Search category, description, or note..."></label>
+        <label class="filter-field"><span>From date</span><input id="outcomeFromDate" type="date"></label>
+        <label class="filter-field"><span>To date</span><input id="outcomeToDate" type="date"></label>
+        <label class="filter-field"><span>Category</span><select id="outcomeCategoryFilter"><option value="">All categories</option></select></label>
+        <button id="printOutcomeButton" class="secondary-button" type="button">Print PDF</button>
+        <button id="addOutcomeButton" class="primary-button" type="button">Add Cost <span>+</span></button>
+      </section>
+      <section class="summary-strip outcome-summary">
+        <div><span>Records</span><strong id="outcomeCount">0</strong></div>
+        <div><span>Total operational costs</span><strong id="outcomeTotal">Rp 0</strong></div>
+      </section>
+      <section class="table-card outcome-table-card">
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Date</th><th>Category</th><th>Description</th><th>Note</th><th>Amount</th><th aria-label="Actions"></th></tr></thead>
+            <tbody id="outcomeRows"><tr><td class="empty-state" colspan="6">Loading operational costs...</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="outcomeDialog">
+    <form id="outcomeForm">
+      <div class="dialog-heading">
+        <div><p class="eyebrow">OPERATIONAL COST</p><h2>Add Cost</h2></div>
+        <button id="closeOutcomeDialog" class="icon-button" type="button" aria-label="Close">&times;</button>
+      </div>
+      <div class="form-grid">
+        <label>Date<input id="outcomeDate" type="date" required></label>
+        <label>Category<input id="outcomeCategory" type="text" list="outcomeCategoryOptions" maxlength="80" placeholder="Electricity, rent, delivery..." required><datalist id="outcomeCategoryOptions"></datalist></label>
+        <label class="full-width">Description<input id="outcomeDescription" type="text" maxlength="200" placeholder="Describe this operational cost" required></label>
+        <label class="full-width">Amount (Rp)<input id="outcomeAmount" type="text" inputmode="numeric" placeholder="500000" required></label>
+        <label class="full-width">Note (optional)<input id="outcomeNote" type="text" maxlength="200"></label>
+      </div>
+      <p id="outcomeError" class="form-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button id="cancelOutcomeDialog" class="secondary-button" type="button">Cancel</button>
+        <button class="primary-button" type="submit">Save cost</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="listPrintRoot" class="list-print-root" aria-hidden="true"></div>
+  <script src="/app.js?v=23" defer></script>
+</body>
+</html>
