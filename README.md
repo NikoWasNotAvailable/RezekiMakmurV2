@@ -6,7 +6,7 @@ Backend lokal Node.js untuk inventory, FIFO stock, piutang, income, dan outcome.
 
 Proyek ini membutuhkan Node.js 20.x karena dependency `better-sqlite3` tidak kompatibel dengan Node 26+.
 
-Di Windows, klik dua kali `Start-Makmur.bat` di folder proyek. Launcher akan memilih Node 20.19.0, berpindah ke folder proyek, menjalankan server, dan membuka halaman invoice. Jika aplikasi sudah berjalan, launcher akan membuka halaman yang sudah aktif tanpa menjalankan server kedua.
+Di Windows, klik dua kali `Start-Makmur.bat` di folder proyek. Jika nvm-windows tersedia, launcher akan memilih Node 20.19.0; jika tidak, launcher akan menggunakan Node 20.x yang sudah aktif. Launcher menunggu server siap sebelum membuka halaman produk. Jika aplikasi sudah berjalan, launcher akan membuka halaman produk tanpa menjalankan server kedua.
 
 Atau jalankan secara manual:
 
